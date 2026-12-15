@@ -32,12 +32,13 @@ import {
   Wallet,
   X,
 } from '@phosphor-icons/react';
-import type { AccountId, AuditEntry, DailyNote, FinanceState, SiblingName, SiblingPayment, Transaction, TxCategory, TxType } from '@/src/types';
+import type { AccountId, AuditEntry, DailyNote, FinanceState, PersonalMoneyRecord, SiblingName, SiblingPayment, Transaction, TxCategory, TxType } from '@/src/types';
 import { CATEGORY_COLORS, CATEGORY_LABELS, SIBLINGS } from '@/src/types';
 import { cn, fileToDataUrl, formatDate, formatDateLong, formatPKR, monthKey, monthLabel, todayISO, uid } from '@/src/lib/format';
 import { AUTH_PASS, AUTH_USER, defaultState, isAuthed, loadState, saveState, setAuthed } from '@/src/lib/storage';
+import PersonalMoneyPage from '@/src/components/PersonalMoneyPage';
 
-type PageKey = 'dashboard' | 'daily' | 'transactions' | 'siblings' | 'audit' | 'accounts';
+type PageKey = 'dashboard' | 'daily' | 'transactions' | 'siblings' | 'audit' | 'personal' | 'accounts';
 
 const NAV: { key: PageKey; label: string; icon: React.ElementType; hint: string }[] = [
   { key: 'dashboard', label: 'Dashboard', icon: House, hint: 'Overview' },
@@ -45,6 +46,7 @@ const NAV: { key: PageKey; label: string; icon: React.ElementType; hint: string 
   { key: 'transactions', label: 'Transactions', icon: Receipt, hint: 'Statements & spending' },
   { key: 'siblings', label: 'Ayaan / Suhana / Laiba', icon: CalendarCheck, hint: 'Daily money checklist' },
   { key: 'audit', label: 'Audit Notes', icon: ShieldCheck, hint: 'Separate audit notes' },
+  { key: 'personal', label: 'My Personal Money', icon: Wallet, hint: 'Separate personal amount' },
   { key: 'accounts', label: 'Accounts', icon: Wallet, hint: 'Cash & bank' },
 ];
 
@@ -307,6 +309,35 @@ export default function FinanceApp() {
   };
   const deleteAuditEntry = (id: string) => setState((prev) => ({ ...prev, auditEntries: prev.auditEntries.filter((n) => n.id !== id) }));
 
+  const setPersonalAmount = (value: number) => {
+    setState((prev) => ({
+      ...prev,
+      personalMoney: { ...prev.personalMoney, amount: Math.max(0, Math.round(value * 100) / 100) },
+    }));
+  };
+  const adjustPersonalAmount = (delta: number) => {
+    setState((prev) => ({
+      ...prev,
+      personalMoney: {
+        ...prev.personalMoney,
+        amount: Math.max(0, Math.round((prev.personalMoney.amount + delta) * 100) / 100),
+      },
+    }));
+  };
+  const addPersonalMoneyRecord = (record: Omit<PersonalMoneyRecord, 'id' | 'createdAt' | 'updatedAt'>) => {
+    setState((prev) => {
+      const now = new Date().toISOString();
+      const row: PersonalMoneyRecord = { ...record, id: uid(), createdAt: now, updatedAt: now };
+      return { ...prev, personalMoney: { ...prev.personalMoney, records: [row, ...prev.personalMoney.records] } };
+    });
+  };
+  const deletePersonalMoneyRecord = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      personalMoney: { ...prev.personalMoney, records: prev.personalMoney.records.filter((r) => r.id !== id) },
+    }));
+  };
+
   const logout = () => { setAuthed(false); setAuthedState(false); };
   const resetAll = () => { if (window.confirm('Reset all finance data from this browser?')) setState(defaultState); };
 
@@ -319,6 +350,7 @@ export default function FinanceApp() {
     transactions: { title: 'Transactions', subtitle: 'All money in/out records with details and photos.' },
     siblings: { title: 'Ayaan, Suhana & Laiba', subtitle: 'Daily money checklist and history.' },
     audit: { title: 'Audit notes', subtitle: 'Separate notes for audit and purchase checks.' },
+    personal: { title: 'My Personal Money', subtitle: 'A separate amount audited only here, outside total balance.' },
     accounts: { title: 'Accounts', subtitle: 'Manage cash and bank balances.' },
   };
   const meta = pageMeta[page];
@@ -370,16 +402,28 @@ export default function FinanceApp() {
                 <h1 className="mt-1 text-2xl font-extrabold tracking-[-0.03em] text-[#182126]">{meta.title}</h1>
                 <p className="mt-0.5 text-[12px] text-[#7C8790]">{meta.subtitle}</p>
               </div>
-              <div className="hidden items-center gap-3 rounded-2xl border border-[#E3E8EC] bg-white px-4 py-2.5 shadow-card md:flex">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E8F7F5] text-[#0F766E]"><CurrencyCircleDollar className="h-5 w-5" /></span>
-                <div>
-                  <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-[#7C8790]">Total balance</p>
-                  <p className="text-sm font-extrabold tabular-nums text-[#182126]">{formatPKR(totals.total)}</p>
+              {page === 'personal' ? (
+                <div className="hidden items-center gap-3 rounded-2xl border border-[#DED5F0] bg-white px-4 py-2.5 shadow-card md:flex">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F1EBFF] text-[#6D3BC7]"><Wallet className="h-5 w-5" /></span>
+                  <div>
+                    <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-[#7C8790]">Personal money</p>
+                    <p className="text-sm font-extrabold tabular-nums text-[#182126]">{formatPKR(state.personalMoney.amount)}</p>
+                  </div>
                 </div>
-              </div>
-              <button type="button" onClick={() => setTxModal({ open: true, edit: null })} className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#0F766E] px-4 py-3 text-[12px] font-bold text-white shadow-sm transition hover:bg-[#115E59]">
-                <Plus className="h-4 w-4" weight="bold" /> Add record
-              </button>
+              ) : (
+                <div className="hidden items-center gap-3 rounded-2xl border border-[#E3E8EC] bg-white px-4 py-2.5 shadow-card md:flex">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E8F7F5] text-[#0F766E]"><CurrencyCircleDollar className="h-5 w-5" /></span>
+                  <div>
+                    <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-[#7C8790]">Total balance</p>
+                    <p className="text-sm font-extrabold tabular-nums text-[#182126]">{formatPKR(totals.total)}</p>
+                  </div>
+                </div>
+              )}
+              {page === 'personal' ? null : (
+                <button type="button" onClick={() => setTxModal({ open: true, edit: null })} className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#0F766E] px-4 py-3 text-[12px] font-bold text-white shadow-sm transition hover:bg-[#115E59]">
+                  <Plus className="h-4 w-4" weight="bold" /> Add record
+                </button>
+              )}
               <button type="button" onClick={logout} className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#DEE5E9] bg-white px-3 py-3 text-[12px] font-semibold text-[#66727B] hover:bg-[#FAFBFC] lg:hidden"><SignOut className="h-4 w-4" /></button>
             </div>
           </header>
@@ -390,6 +434,7 @@ export default function FinanceApp() {
             {page === 'transactions' && <TransactionsPage transactions={state.transactions} onAdd={() => setTxModal({ open: true, edit: null })} onEdit={(t) => setTxModal({ open: true, edit: t })} onDelete={deleteTransaction} onPreviewPhoto={setPhotoPreview} />}
             {page === 'siblings' && <SiblingsPage payments={state.siblingPayments} today={today} onToggle={toggleSiblingGiven} onUpsert={upsertSiblingPayment} onDelete={deleteSiblingPayment} onOpenAdd={() => setSibModal(true)} />}
             {page === 'audit' && <AuditPage entries={state.auditEntries} transactions={state.transactions} onAdd={() => setAuditModal(true)} onDelete={deleteAuditEntry} onPreviewPhoto={setPhotoPreview} />}
+            {page === 'personal' && <PersonalMoneyPage personalMoney={state.personalMoney} onSetAmount={setPersonalAmount} onAdjustAmount={adjustPersonalAmount} onAddRecord={addPersonalMoneyRecord} onDeleteRecord={deletePersonalMoneyRecord} onPreviewPhoto={setPhotoPreview} />}
             {page === 'accounts' && <AccountsPage accounts={state.accounts} totals={totals} onSet={setAccountBalance} onAdjust={adjustAccount} />}
           </div>
         </main>

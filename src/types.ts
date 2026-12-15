@@ -61,8 +61,25 @@ export interface AccountsState {
   bank: number;
 }
 
+export interface PersonalMoneyRecord {
+  id: string;
+  date: string;
+  amount: number;
+  direction: 'in' | 'out';
+  title: string;
+  description: string;
+  photoDataUrl?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface FinanceState {
   accounts: AccountsState;
+  /** Separate personal money amount — deliberately excluded from total balance and audit. */
+  personalMoney: {
+    amount: number;
+    records: PersonalMoneyRecord[];
+  };
   transactions: Transaction[];
   siblingPayments: SiblingPayment[];
   dailyNotes: DailyNote[];

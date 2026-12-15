@@ -5,6 +5,7 @@ const LEGACY_KEY = 'my-finance-v1';
 
 export const defaultState: FinanceState = {
   accounts: { cash: 0, bank: 0 },
+  personalMoney: { amount: 0, records: [] },
   transactions: [],
   siblingPayments: [],
   dailyNotes: [],
@@ -18,6 +19,20 @@ function normalize(raw: any): FinanceState {
     accounts: {
       cash: Number(raw?.accounts?.cash ?? 0) || 0,
       bank: Number(raw?.accounts?.bank ?? 0) || 0,
+    },
+    personalMoney: {
+      amount: Number(raw?.personalMoney?.amount ?? 0) || 0,
+      records: Array.isArray(raw?.personalMoney?.records) ? raw.personalMoney.records.map((r: any) => ({
+        id: String(r.id ?? cryptoId()),
+        date: String(r.date ?? ''),
+        amount: Number(r.amount ?? 0) || 0,
+        direction: r.direction === 'in' ? 'in' : 'out',
+        title: String(r.title ?? ''),
+        description: String(r.description ?? ''),
+        photoDataUrl: typeof r.photoDataUrl === 'string' ? r.photoDataUrl : undefined,
+        createdAt: String(r.createdAt ?? new Date().toISOString()),
+        updatedAt: String(r.updatedAt ?? r.createdAt ?? new Date().toISOString()),
+      })) : [],
     },
     transactions: tx.map((t: any) => ({
       id: String(t.id ?? cryptoId()),

@@ -31,3 +31,22 @@ input, select, textarea, button { font: inherit; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #d7dde1; border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background: #b9c3c9; border: 2px solid transparent; background-clip: padding-box; }
+
+html, body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+}
+img { max-width: 100%; }
+
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+@media (max-width: 767px) {
+  input, select, textarea { font-size: 16px !important; }
+  button { touch-action: manipulation; }
+  table { min-width: 620px; }
+}
+

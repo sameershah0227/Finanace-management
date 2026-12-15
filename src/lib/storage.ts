@@ -1,4 +1,7 @@
 import type { FinanceState } from '../types';
+import { AUTH_KEY } from './constants';
+
+export { AUTH_KEY, DISPLAY_USER_ID } from './constants';
 
 const KEY = 'my-finance-v2';
 const LEGACY_KEY = 'my-finance-v1';
@@ -12,7 +15,7 @@ export const defaultState: FinanceState = {
   auditEntries: [],
 };
 
-function normalize(raw: any): FinanceState {
+export function normalizeState(raw: any): FinanceState {
   const tx = Array.isArray(raw?.transactions) ? raw.transactions : [];
   const sib = Array.isArray(raw?.siblingPayments) ? raw.siblingPayments : [];
   return {
@@ -84,7 +87,7 @@ export function loadState(): FinanceState {
   try {
     const raw = window.localStorage.getItem(KEY) ?? window.localStorage.getItem(LEGACY_KEY);
     if (!raw) return defaultState;
-    return normalize(JSON.parse(raw));
+    return normalizeState(JSON.parse(raw));
   } catch {
     return defaultState;
   }
@@ -97,10 +100,6 @@ export function saveState(state: FinanceState) {
 export function resetState() {
   window.localStorage.removeItem(KEY);
 }
-
-export const AUTH_KEY = 'my-finance-auth-v1';
-export const AUTH_USER = '03113906805';
-export const AUTH_PASS = 'sameeraudit';
 
 export function isAuthed(): boolean {
   if (typeof window === 'undefined') return false;

@@ -5,6 +5,7 @@ export { AUTH_KEY, DISPLAY_USER_ID, USER_ID_KEY } from './constants';
 
 const KEY = 'my-finance-v2';
 const LEGACY_KEY = 'my-finance-v1';
+const DIRTY_KEY = 'my-finance-dirty';
 
 export const defaultState: FinanceState = {
   accounts: { balance: 0 },
@@ -142,4 +143,15 @@ export function setAuthed(v: boolean) {
   if (typeof window === 'undefined') return;
   if (v) window.localStorage.setItem(AUTH_KEY, '1');
   else window.localStorage.removeItem(AUTH_KEY);
+}
+
+export function markDirty(v: boolean) {
+  if (typeof window === 'undefined') return;
+  if (v) window.localStorage.setItem(DIRTY_KEY, '1');
+  else window.localStorage.removeItem(DIRTY_KEY);
+}
+
+export function isDirty(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.localStorage.getItem(DIRTY_KEY) === '1';
 }

@@ -36,8 +36,8 @@ import {
 import type { AuditEntry, AuditScope, DailyNote, FinanceState, PersonalMoneyRecord, SiblingName, SiblingPayment, Transaction, TxCategory, TxType } from '@/src/types';
 import { CATEGORY_COLORS, CATEGORY_LABELS, SIBLINGS } from '@/src/types';
 import { cn, fileToDataUrl, formatDate, formatDateLong, formatPKR, monthKey, monthLabel, todayISO, uid } from '@/src/lib/format';
-import { DISPLAY_USER_ID, USER_ID_KEY, defaultState, loadState, saveState, setAuthed } from '@/src/lib/storage';
-import { loadCloudState, saveCloudState } from '@/src/lib/cloud';
+import { DISPLAY_USER_ID, USER_ID_KEY, defaultState, isDirty, loadState, markDirty, normalizeState, saveState, setAuthed } from '@/src/lib/storage';
+import { cloudHas, loadCloudState, markCloudSynced, resetCloudSaveDedup, saveCloudState } from '@/src/lib/cloud';
 import PersonalMoneyPage from '@/src/components/PersonalMoneyPage';
 
 type PageKey = 'dashboard' | 'daily' | 'transactions' | 'siblings' | 'audit' | 'personal' | 'accounts';
@@ -328,21 +328,66 @@ export default function FinanceApp() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [cloudReady, setCloudReady] = useState(false);
-  const [cloudStatus, setCloudStatus] = useState<'local' | 'saving' | 'synced'>('local');
+  const [cloudStatus, setCloudStatus] = useState<'local' | 'saving' | 'synced' | 'error'>('local');
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const stateRef = useRef(state);
+  const retryRef = useRef<number | null>(null);
+  useEffect(() => { stateRef.current = state; }, [state]);
+
+  const pushCloud = useCallback(async (next: FinanceState, force = false) => {
+    setCloudStatus('saving');
+    setCloudError(null);
+    const result = await saveCloudState(next, force);
+    if (result.ok) {
+      markDirty(false);
+      setCloudStatus('synced');
+      setCloudError(null);
+      return true;
+    }
+    markDirty(true);
+    setCloudStatus('error');
+    setCloudError(result.reason === 'network-error'
+      ? 'No internet connection. Changes are saved on this device and will sync when online.'
+      : `Sync failed (${result.reason}). Changes are saved on this device.`);
+    return false;
+  }, []);
 
   const hydrateCloud = useCallback(async (initial: FinanceState) => {
     setCloudReady(false);
     setCloudStatus('saving');
     const cloud = await loadCloudState();
-    if (cloud) {
-      setState(cloud);
+    const localDirty = isDirty();
+
+    if (!cloud.ok) {
+      // Could not reach cloud. Keep local data and mark as error so user knows.
+      markDirty(true);
+      setCloudStatus('error');
+      setCloudError('Could not connect to Appwrite. Showing your local data. Changes will sync when connection is back.');
+      setCloudReady(true);
+      return;
+    }
+
+    if (cloud.state) {
+      if (localDirty) {
+        // Local has unsynced changes; push local to cloud (local wins).
+        setCloudReady(true);
+        await pushCloud(initial, true);
+        return;
+      }
+      markCloudSynced(cloud.state);
+      setState(cloud.state);
+      saveState(cloud.state);
+      markDirty(false);
       setCloudStatus('synced');
+      setCloudError(null);
     } else {
-      const saved = await saveCloudState(initial);
-      setCloudStatus(saved ? 'synced' : 'local');
+      // No cloud state yet; upload local.
+      setCloudReady(true);
+      await pushCloud(initial, true);
+      return;
     }
     setCloudReady(true);
-  }, []);
+  }, [pushCloud]);
 
   const verifySession = useCallback(async (initial: FinanceState) => {
     try {
@@ -377,13 +422,39 @@ export default function FinanceApp() {
     if (!ready) return;
     saveState(state);
     if (!cloudReady) return;
+    if (cloudHas(state)) {
+      markDirty(false);
+      setCloudStatus('synced');
+      setCloudError(null);
+      return;
+    }
+    markDirty(true); // mark before attempt so phone close/crash doesn't lose unsynced changes
     setCloudStatus('saving');
+    setCloudError(null);
+    if (retryRef.current) window.clearTimeout(retryRef.current);
     const timer = window.setTimeout(async () => {
-      const saved = await saveCloudState(state);
-      setCloudStatus(saved ? 'synced' : 'local');
+      const ok = await pushCloud(state);
+      if (!ok) {
+        // auto-retry once after 4s
+        retryRef.current = window.setTimeout(() => { void pushCloud(stateRef.current, true); }, 4000);
+      }
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [state, ready, cloudReady]);
+  }, [state, ready, cloudReady, pushCloud]);
+
+  useEffect(() => {
+    if (!ready || !cloudReady) return;
+    const retry = () => {
+      if (isDirty()) void pushCloud(stateRef.current, true);
+    };
+    window.addEventListener('online', retry);
+    const onVis = () => { if (document.visibilityState === 'visible') retry(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('online', retry);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [ready, cloudReady, pushCloud]);
 
   useEffect(() => {
     if (!ready) return;
@@ -595,14 +666,16 @@ export default function FinanceApp() {
                 <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#7C8790] sm:hidden">
                   <span>{formatDate(today)}</span>
                   <span className="h-0.5 w-0.5 rounded-full bg-[#B2BBC1]" />
-                  <span className={cn('h-1.5 w-1.5 rounded-full', cloudStatus === 'synced' ? 'bg-[#2E9B5A]' : cloudStatus === 'saving' ? 'bg-[#E08A00]' : 'bg-[#A0AAB1]')} />
-                  <span className="font-semibold">{cloudStatus === 'synced' ? 'Synced' : cloudStatus === 'saving' ? 'Saving' : 'On device'}</span>
+                  <span className={cn('h-1.5 w-1.5 rounded-full', cloudStatus === 'synced' ? 'bg-[#2E9B5A]' : cloudStatus === 'saving' ? 'bg-[#E08A00]' : cloudStatus === 'error' ? 'bg-[#D64545]' : 'bg-[#A0AAB1]')} />
+                  <span className={cn('font-semibold', cloudStatus === 'error' ? 'text-[#C44B4B]' : '')}>{cloudStatus === 'synced' ? 'Synced' : cloudStatus === 'saving' ? 'Saving' : cloudStatus === 'error' ? 'Sync error' : 'On device'}</span>
+                  {cloudStatus === 'error' ? <button type="button" onClick={() => void pushCloud(stateRef.current, true)} className="ml-1 underline font-semibold text-[#C44B4B]">Retry</button> : null}
                 </div>
                 <div className="mt-1.5 hidden items-center gap-1.5 sm:inline-flex">
-                  <span className={cn('h-1.5 w-1.5 rounded-full', cloudStatus === 'synced' ? 'bg-[#2E9B5A]' : cloudStatus === 'saving' ? 'bg-[#E08A00]' : 'bg-[#A0AAB1]')} />
-                  <span className="text-[10px] font-semibold text-[#7C8790]">
-                    {cloudStatus === 'synced' ? 'Appwrite synced' : cloudStatus === 'saving' ? 'Saving to Appwrite' : 'Saved on this device'}
+                  <span className={cn('h-1.5 w-1.5 rounded-full', cloudStatus === 'synced' ? 'bg-[#2E9B5A]' : cloudStatus === 'saving' ? 'bg-[#E08A00]' : cloudStatus === 'error' ? 'bg-[#D64545]' : 'bg-[#A0AAB1]')} />
+                  <span className={cn('text-[10px] font-semibold', cloudStatus === 'error' ? 'text-[#C44B4B]' : 'text-[#7C8790]')}>
+                    {cloudStatus === 'synced' ? 'Appwrite synced' : cloudStatus === 'saving' ? 'Saving to Appwrite' : cloudStatus === 'error' ? 'Sync error (not saved to Appwrite)' : 'Saved on this device'}
                   </span>
+                  {cloudStatus === 'error' ? <button type="button" onClick={() => void pushCloud(stateRef.current, true)} className="text-[10px] font-bold underline text-[#C44B4B]">Retry now</button> : null}
                 </div>
               </div>
               {page === 'personal' ? (
@@ -630,6 +703,15 @@ export default function FinanceApp() {
           </header>
 
           <div className="mx-auto max-w-[1600px] p-4 pb-28 sm:p-7 lg:p-9 lg:pb-9">
+            {cloudStatus === 'error' && cloudError ? (
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-[#F2D6D6] bg-[#FDECEC] px-4 py-3 text-[12px] text-[#B83D3D]">
+                <div className="min-w-0">
+                  <p className="font-bold">Not synced to Appwrite</p>
+                  <p className="mt-0.5 text-[#C44B4B]">{cloudError}</p>
+                </div>
+                <button type="button" onClick={() => void pushCloud(stateRef.current, true)} className="shrink-0 cursor-pointer rounded-xl bg-white px-3 py-2 text-[11px] font-bold text-[#B83D3D] border border-[#F2CACA] hover:bg-[#FFF7F7]">Retry sync</button>
+              </div>
+            ) : null}
             {page === 'dashboard' && <DashboardPage state={state} totals={totals} thisMonth={thisMonth} recent={recent} today={today} todayTx={todayTx} onGo={goTo} onQuickAdd={openQuickAdd} onToggleSibling={toggleSiblingGiven} onPreviewPhoto={setPhotoPreview} />}
             {page === 'daily' && <DailyRecordsPage state={state} today={today} onAddNote={() => setDailyModal(true)} onDeleteNote={deleteDailyNote} onPreviewPhoto={setPhotoPreview} />}
             {page === 'transactions' && <TransactionsPage transactions={state.transactions} onAdd={() => openQuickAdd()} onEdit={(t) => setTxModal({ open: true, edit: t })} onDelete={deleteTransaction} onPreviewPhoto={setPhotoPreview} />}

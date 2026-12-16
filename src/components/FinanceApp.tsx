@@ -11,6 +11,7 @@ import {
   Circle,
   ClockCounterClockwise,
   CurrencyCircleDollar,
+  DotsThree,
   Eye,
   EyeSlash,
   FileText,
@@ -35,7 +36,7 @@ import {
 import type { AccountId, AuditEntry, DailyNote, FinanceState, PersonalMoneyRecord, SiblingName, SiblingPayment, Transaction, TxCategory, TxType } from '@/src/types';
 import { CATEGORY_COLORS, CATEGORY_LABELS, SIBLINGS } from '@/src/types';
 import { cn, fileToDataUrl, formatDate, formatDateLong, formatPKR, monthKey, monthLabel, todayISO, uid } from '@/src/lib/format';
-import { DISPLAY_USER_ID, defaultState, loadState, saveState, setAuthed } from '@/src/lib/storage';
+import { DISPLAY_USER_ID, USER_ID_KEY, defaultState, loadState, saveState, setAuthed } from '@/src/lib/storage';
 import { loadCloudState, saveCloudState } from '@/src/lib/cloud';
 import PersonalMoneyPage from '@/src/components/PersonalMoneyPage';
 
@@ -60,6 +61,9 @@ const SHORT_NAV_LABEL: Record<PageKey, string> = {
   personal: 'Personal',
   accounts: 'Accounts',
 };
+
+const MOBILE_NAV: PageKey[] = ['dashboard', 'transactions', 'siblings'];
+const MORE_KEYS: PageKey[] = ['daily', 'audit', 'personal', 'accounts'];
 
 const CATEGORIES: TxCategory[] = ['food', 'household', 'transport', 'bills', 'personal', 'health', 'shopping', 'siblings', 'salary', 'other'];
 const micro = 'text-[10px] font-semibold uppercase tracking-[0.14em] text-[#7C8790]';
@@ -109,11 +113,21 @@ function Pill({ tone, children }: { tone: 'green' | 'red' | 'blue' | 'amber' | '
   return <span className={cn('inline-flex rounded-full px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.08em]', map[tone])}>{children}</span>;
 }
 
-function Empty({ text }: { text: string }) {
-  return <div className="rounded-xl border border-dashed border-[#D7DFE4] bg-[#FAFBFC] px-4 py-10 text-center"><p className="text-[12px] leading-relaxed text-[#7C8790]">{text}</p></div>;
+function Empty({ text, action }: { text: string; action?: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-dashed border-[#D7DFE4] bg-[#FAFBFC] px-4 py-10 text-center">
+      <p className="text-[12px] leading-relaxed text-[#7C8790]">{text}</p>
+      {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
+    </div>
+  );
 }
 
 function Modal({ title, subtitle, onClose, children, wide }: { title: string; subtitle?: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previous; };
+  }, []);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#142126]/40 px-4 py-6 backdrop-blur-[2px]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={cn('max-h-[calc(100vh-48px)] w-full overflow-y-auto rounded-3xl border border-[#E3E8EC] bg-white p-6 shadow-soft', wide ? 'max-w-3xl' : 'max-w-xl')}>
@@ -134,12 +148,81 @@ function Modal({ title, subtitle, onClose, children, wide }: { title: string; su
 function accountTone(a: AccountId): 'green' | 'blue' { return a === 'cash' ? 'green' : 'blue'; }
 function accountLabel(a: AccountId) { return a === 'cash' ? 'Cash' : 'Bank'; }
 
+function BalanceHero({ total, cash, bank, monthSpend, monthCount, onQuickAdd }: { total: number; cash: number; bank: number; monthSpend: number; monthCount: number; onQuickAdd: (type: TxType) => void }) {
+  return (
+    <section className="relative overflow-hidden rounded-3xl bg-[#173B3A] px-5 py-5 text-white shadow-card sm:px-6 sm:py-6">
+      <div className="pointer-events-none absolute -right-16 -top-24 h-56 w-56 rounded-full bg-[#B7F36A]/[0.08]" />
+      <div className="relative">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/50">Total balance</p>
+            <p className="mt-2 text-[36px] font-extrabold leading-none tracking-[-0.035em] tabular-nums sm:text-[44px]">{formatPKR(total)}</p>
+            <p className="mt-2 text-[11px] text-white/55">Cash and bank together</p>
+          </div>
+          <button type="button" onClick={() => onQuickAdd('expense')} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-[#B7F36A] px-4 py-3 text-[12px] font-bold text-[#173B3A] transition hover:bg-[#C8F98B]">
+            <Plus className="h-4 w-4" weight="bold" /> Add record
+          </button>
+        </div>
+        <div className="mt-6 grid grid-cols-2 gap-3 border-t border-white/10 pt-4 sm:grid-cols-3">
+          <div>
+            <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-white/45">Cash in hand</p>
+            <p className="mt-1 text-[15px] font-bold tabular-nums sm:text-lg">{formatPKR(cash)}</p>
+          </div>
+          <div>
+            <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-white/45">Bank balance</p>
+            <p className="mt-1 text-[15px] font-bold tabular-nums sm:text-lg">{formatPKR(bank)}</p>
+          </div>
+          <div className="col-span-2 sm:col-span-1">
+            <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-white/45">Spent this month</p>
+            <p className="mt-1 text-[15px] font-bold tabular-nums sm:text-lg">{formatPKR(monthSpend)} <span className="text-[10px] font-medium text-white/45">· {monthCount} records</span></p>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function QuickTile({ icon, label, onClick, tone }: { icon: React.ReactNode; label: string; onClick: () => void; tone: 'green' | 'teal' | 'amber' | 'violet' }) {
+  const tones = {
+    green: 'bg-[#EAF8EE] text-[#1E7A45]',
+    teal: 'bg-[#E8F7F5] text-[#0F766E]',
+    amber: 'bg-[#FFF3E6] text-[#C96A00]',
+    violet: 'bg-[#F1EBFF] text-[#6D3BC7]',
+  } as const;
+  return (
+    <button type="button" onClick={onClick} className="flex min-h-[74px] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-[#E3E8EC] bg-white px-1 py-3 text-center shadow-card transition hover:-translate-y-0.5 hover:border-[#BFDAD6] hover:shadow-soft active:translate-y-0">
+      <span className={cn('flex h-9 w-9 items-center justify-center rounded-xl', tones[tone])}>{icon}</span>
+      <span className="text-[11px] font-semibold leading-tight text-[#334049]">{label}</span>
+    </button>
+  );
+}
+
+function MiniTxRow({ tx, onPreviewPhoto }: { tx: Transaction; onPreviewPhoto: (src: string) => void }) {
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-[#EDF1F3] bg-[#FCFDFD] px-3 py-3">
+      <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl', tx.type === 'income' ? 'bg-[#EAF8EE] text-[#1E7A45]' : 'bg-[#FFF3E6] text-[#D96A00]')}>
+        {tx.type === 'income' ? <ArrowUpRight className="h-4 w-4" /> : <ArrowDownRight className="h-4 w-4" />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[13px] font-semibold text-[#182126]">{tx.itemName || tx.description || CATEGORY_LABELS[tx.category]}</p>
+        <p className="truncate text-[11px] text-[#7C8790]">{formatDate(tx.date)} · {CATEGORY_LABELS[tx.category]} · {accountLabel(tx.account)}</p>
+      </div>
+      {tx.photoDataUrl ? <button type="button" onClick={() => onPreviewPhoto(tx.photoDataUrl!)} className="cursor-pointer rounded-lg border border-[#E3E8EC] p-2 text-[#66727B] hover:bg-white" aria-label="View attached photo"><ImageSquare className="h-4 w-4" /></button> : null}
+      <p className={cn('tabular-nums text-[13px] font-bold whitespace-nowrap', tx.type === 'income' ? 'text-[#1E7A45]' : 'text-[#182126]')}>{tx.type === 'income' ? '+' : '-'}{formatPKR(tx.amount)}</p>
+    </div>
+  );
+}
+
 function LoginScreen({ onLogin }: { onLogin: () => Promise<void> }) {
-  const [userId, setUserId] = useState('');
+  const [userId, setUserId] = useState(DISPLAY_USER_ID);
   const [pass, setPass] = useState('');
   const [show, setShow] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    try { setUserId(window.localStorage.getItem(USER_ID_KEY) || DISPLAY_USER_ID); } catch { /* use default */ }
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -158,6 +241,7 @@ function LoginScreen({ onLogin }: { onLogin: () => Promise<void> }) {
           : 'Incorrect user ID or password.');
         return;
       }
+      try { window.localStorage.setItem(USER_ID_KEY, userId.trim() || DISPLAY_USER_ID); } catch { /* ignore */ }
       setAuthed(true);
       await onLogin();
     } catch {
@@ -209,6 +293,7 @@ function LoginScreen({ onLogin }: { onLogin: () => Promise<void> }) {
             <div>
               <label className={`${micro} mb-1.5 block`} htmlFor="login-id">User ID</label>
               <input id="login-id" value={userId} onChange={(e) => setUserId(e.target.value)} className={inputCls} placeholder="Enter user ID" autoComplete="username" />
+              <p className="mt-1.5 text-[11px] text-[#7C8790]">Saved on this device, so you only need your password next time.</p>
             </div>
             <div>
               <label className={`${micro} mb-1.5 block`} htmlFor="login-pass">Password</label>
@@ -237,10 +322,12 @@ export default function FinanceApp() {
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<FinanceState>(defaultState);
   const [page, setPage] = useState<PageKey>('dashboard');
-  const [txModal, setTxModal] = useState<{ open: boolean; edit?: Transaction | null }>({ open: false });
+  const [txModal, setTxModal] = useState<{ open: boolean; edit?: Transaction | null; type?: TxType }>({ open: false });
   const [sibModal, setSibModal] = useState(false);
   const [dailyModal, setDailyModal] = useState(false);
   const [auditModal, setAuditModal] = useState(false);
+  const [personalAddOpen, setPersonalAddOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [cloudReady, setCloudReady] = useState(false);
   const [cloudStatus, setCloudStatus] = useState<'local' | 'saving' | 'synced'>('local');
@@ -299,6 +386,12 @@ export default function FinanceApp() {
     }, 600);
     return () => window.clearTimeout(timer);
   }, [state, ready, cloudReady]);
+
+  useEffect(() => {
+    if (!ready) return;
+    setMoreOpen(false);
+    window.scrollTo({ top: 0 });
+  }, [page, ready]);
 
   const today = todayISO();
 
@@ -412,8 +505,22 @@ export default function FinanceApp() {
     }));
   };
 
+  const goTo = (next: PageKey) => {
+    setMoreOpen(false);
+    setPage(next);
+  };
+
+  const openQuickAdd = (type: TxType = 'expense') => {
+    setMoreOpen(false);
+    if (page === 'siblings') { setSibModal(true); return; }
+    if (page === 'audit') { setAuditModal(true); return; }
+    if (page === 'personal') { setPersonalAddOpen(true); return; }
+    setTxModal({ open: true, edit: null, type });
+  };
+
   const logout = () => {
     void fetch('/api/logout', { method: 'POST' });
+    setMoreOpen(false);
     setAuthed(false);
     setAuthedState(false);
     setCloudReady(false);
@@ -451,7 +558,7 @@ export default function FinanceApp() {
           <nav className="flex gap-1 overflow-x-auto px-3 pb-3 lg:mt-2 lg:flex-1 lg:flex-col lg:overflow-visible lg:px-3 lg:pb-0">
             <p className={`${micro} hidden px-3 pb-2 text-white/35 lg:block`}>Workspace</p>
             {NAV.map(({ key, label, icon: Icon }) => (
-              <button key={key} type="button" onClick={() => setPage(key)} className={cn('relative flex shrink-0 cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left text-[13px] font-medium transition-colors', page === key ? 'bg-white/10 text-white' : 'text-white/60 hover:bg-white/5 hover:text-white/95')}>
+              <button key={key} type="button" onClick={() => goTo(key)} aria-current={page === key ? 'page' : undefined} className={cn('relative flex shrink-0 cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left text-[13px] font-medium transition-colors', page === key ? 'bg-white/10 text-white' : 'text-white/60 hover:bg-white/5 hover:text-white/95')}>
                 {page === key ? <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r bg-[#B7F36A]" /> : null}
                 <Icon className={cn('h-4.5 w-4.5 shrink-0', page === key && 'text-[#B7F36A]')} />
                 <span className="whitespace-nowrap">{label}</span>
@@ -480,7 +587,12 @@ export default function FinanceApp() {
               <div className="min-w-0 flex-1">
                 <h1 className="truncate text-xl font-extrabold tracking-[-0.03em] text-[#182126] sm:text-2xl">{meta.title}</h1>
                 <p className="mt-1 hidden text-[12px] text-[#7C8790] sm:block">{formatDateLong(today)} · {meta.subtitle}</p>
-                <p className="mt-0.5 text-[11px] text-[#7C8790] sm:hidden">{formatDate(today)}</p>
+                <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#7C8790] sm:hidden">
+                  <span>{formatDate(today)}</span>
+                  <span className="h-0.5 w-0.5 rounded-full bg-[#B2BBC1]" />
+                  <span className={cn('h-1.5 w-1.5 rounded-full', cloudStatus === 'synced' ? 'bg-[#2E9B5A]' : cloudStatus === 'saving' ? 'bg-[#E08A00]' : 'bg-[#A0AAB1]')} />
+                  <span className="font-semibold">{cloudStatus === 'synced' ? 'Synced' : cloudStatus === 'saving' ? 'Saving' : 'On device'}</span>
+                </div>
                 <div className="mt-1.5 hidden items-center gap-1.5 sm:inline-flex">
                   <span className={cn('h-1.5 w-1.5 rounded-full', cloudStatus === 'synced' ? 'bg-[#2E9B5A]' : cloudStatus === 'saving' ? 'bg-[#E08A00]' : 'bg-[#A0AAB1]')} />
                   <span className="text-[10px] font-semibold text-[#7C8790]">
@@ -496,7 +608,7 @@ export default function FinanceApp() {
                     <p className="text-sm font-extrabold tabular-nums text-[#182126]">{formatPKR(state.personalMoney.amount)}</p>
                   </div>
                 </div>
-              ) : (
+              ) : page === 'dashboard' ? null : (
                 <div className="hidden items-center gap-3 rounded-2xl border border-[#E3E8EC] bg-white px-4 py-2.5 shadow-card md:flex">
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E8F7F5] text-[#0F766E]"><CurrencyCircleDollar className="h-5 w-5" /></span>
                   <div>
@@ -505,46 +617,95 @@ export default function FinanceApp() {
                   </div>
                 </div>
               )}
-              {page === 'personal' ? null : (
-                <>
-                  <button type="button" onClick={() => setTxModal({ open: true, edit: null })} className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[#0F766E] text-white shadow-sm transition hover:bg-[#115E59] sm:hidden" aria-label="Add record">
-                    <Plus className="h-4 w-4" weight="bold" />
-                  </button>
-                  <button type="button" onClick={() => setTxModal({ open: true, edit: null })} className="hidden cursor-pointer items-center gap-2 rounded-xl bg-[#0F766E] px-4 py-3 text-[12px] font-bold text-white shadow-sm transition hover:bg-[#115E59] sm:inline-flex">
-                    <Plus className="h-4 w-4" weight="bold" /> Add record
-                  </button>
-                </>
-              )}
-              <button type="button" onClick={logout} className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#DEE5E9] bg-white text-[#66727B] hover:bg-[#FAFBFC] lg:hidden" aria-label="Logout"><SignOut className="h-4 w-4" /></button>
+              <button type="button" onClick={() => openQuickAdd()} className="hidden cursor-pointer items-center gap-2 rounded-xl bg-[#0F766E] px-4 py-3 text-[12px] font-bold text-white shadow-sm transition hover:bg-[#115E59] sm:inline-flex">
+                <Plus className="h-4 w-4" weight="bold" /> Add record
+              </button>
+              <button type="button" onClick={logout} className="hidden h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#DEE5E9] bg-white text-[#66727B] hover:bg-[#FAFBFC] lg:inline-flex" aria-label="Logout"><SignOut className="h-4 w-4" /></button>
             </div>
           </header>
 
           <div className="mx-auto max-w-[1600px] p-4 pb-28 sm:p-7 lg:p-9 lg:pb-9">
-            {page === 'dashboard' && <DashboardPage state={state} totals={totals} thisMonth={thisMonth} recent={recent} today={today} todayTx={todayTx} onGo={setPage} onQuickAdd={() => setTxModal({ open: true, edit: null })} onToggleSibling={toggleSiblingGiven} onPreviewPhoto={setPhotoPreview} />}
+            {page === 'dashboard' && <DashboardPage state={state} totals={totals} thisMonth={thisMonth} recent={recent} today={today} todayTx={todayTx} onGo={goTo} onQuickAdd={openQuickAdd} onToggleSibling={toggleSiblingGiven} onPreviewPhoto={setPhotoPreview} />}
             {page === 'daily' && <DailyRecordsPage state={state} today={today} onAddNote={() => setDailyModal(true)} onDeleteNote={deleteDailyNote} onPreviewPhoto={setPhotoPreview} />}
-            {page === 'transactions' && <TransactionsPage transactions={state.transactions} onAdd={() => setTxModal({ open: true, edit: null })} onEdit={(t) => setTxModal({ open: true, edit: t })} onDelete={deleteTransaction} onPreviewPhoto={setPhotoPreview} />}
+            {page === 'transactions' && <TransactionsPage transactions={state.transactions} onAdd={() => openQuickAdd()} onEdit={(t) => setTxModal({ open: true, edit: t })} onDelete={deleteTransaction} onPreviewPhoto={setPhotoPreview} />}
             {page === 'siblings' && <SiblingsPage payments={state.siblingPayments} today={today} onToggle={toggleSiblingGiven} onUpsert={upsertSiblingPayment} onDelete={deleteSiblingPayment} onOpenAdd={() => setSibModal(true)} />}
             {page === 'audit' && <AuditPage entries={state.auditEntries} transactions={state.transactions} onAdd={() => setAuditModal(true)} onDelete={deleteAuditEntry} onPreviewPhoto={setPhotoPreview} />}
-            {page === 'personal' && <PersonalMoneyPage personalMoney={state.personalMoney} onSetAmount={setPersonalAmount} onAdjustAmount={adjustPersonalAmount} onAddRecord={addPersonalMoneyRecord} onDeleteRecord={deletePersonalMoneyRecord} onPreviewPhoto={setPhotoPreview} />}
+            {page === 'personal' && <PersonalMoneyPage personalMoney={state.personalMoney} addOpen={personalAddOpen} onOpenAdd={() => setPersonalAddOpen(true)} onCloseAdd={() => setPersonalAddOpen(false)} onSetAmount={setPersonalAmount} onAdjustAmount={adjustPersonalAmount} onAddRecord={addPersonalMoneyRecord} onDeleteRecord={deletePersonalMoneyRecord} onPreviewPhoto={setPhotoPreview} />}
             {page === 'accounts' && <AccountsPage accounts={state.accounts} totals={totals} onSet={setAccountBalance} onAdjust={adjustAccount} />}
           </div>
         </main>
       </div>
 
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E3E8EC] bg-white/95 backdrop-blur-md lg:hidden" aria-label="Main navigation">
-        <div className="safe-bottom no-scrollbar mx-auto max-w-[1600px] overflow-x-auto px-2">
-          <div className="flex min-w-max gap-1">
-            {NAV.map(({ key, label, icon: Icon }) => (
-              <button key={key} type="button" onClick={() => setPage(key)} className={cn('flex min-w-[76px] flex-col items-center justify-center gap-1 rounded-xl px-2 py-2.5 text-[10px] font-semibold transition-colors', page === key ? 'bg-[#E8F7F5] text-[#0F766E]' : 'text-[#7C8790] hover:text-[#182126]')}>
+        <div className="safe-bottom mx-auto grid max-w-[520px] grid-cols-5 items-end gap-1 px-2">
+          {MOBILE_NAV.slice(0, 2).map((key) => {
+            const item = NAV.find((n) => n.key === key)!;
+            const Icon = item.icon;
+            return (
+              <button key={key} type="button" onClick={() => goTo(key)} aria-current={page === key ? 'page' : undefined} className={cn('flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-semibold transition-colors', page === key ? 'bg-[#E8F7F5] text-[#0F766E]' : 'text-[#7C8790]')}>
                 <Icon className="h-5 w-5" weight={page === key ? 'fill' : undefined} />
-                <span className="whitespace-nowrap">{SHORT_NAV_LABEL[key] || label}</span>
+                <span>{SHORT_NAV_LABEL[key]}</span>
               </button>
-            ))}
-          </div>
+            );
+          })}
+          <button type="button" onClick={() => openQuickAdd()} className="flex min-h-[64px] flex-col items-center justify-center gap-1 text-[10px] font-semibold text-[#0F766E]" aria-label="Quick add">
+            <span className="-mt-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#0F766E] text-white shadow-soft ring-4 ring-white">
+              <Plus className="h-6 w-6" weight="bold" />
+            </span>
+            <span>Add</span>
+          </button>
+          {MOBILE_NAV.slice(2).map((key) => {
+            const item = NAV.find((n) => n.key === key)!;
+            const Icon = item.icon;
+            return (
+              <button key={key} type="button" onClick={() => goTo(key)} aria-current={page === key ? 'page' : undefined} className={cn('flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-semibold transition-colors', page === key ? 'bg-[#E8F7F5] text-[#0F766E]' : 'text-[#7C8790]')}>
+                <Icon className="h-5 w-5" weight={page === key ? 'fill' : undefined} />
+                <span>{SHORT_NAV_LABEL[key]}</span>
+              </button>
+            );
+          })}
+          <button type="button" onClick={() => setMoreOpen(true)} aria-expanded={moreOpen} className={cn('flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-semibold transition-colors', MORE_KEYS.includes(page) ? 'bg-[#E8F7F5] text-[#0F766E]' : 'text-[#7C8790]')}>
+            <DotsThree className="h-5 w-5" weight="bold" />
+            <span>More</span>
+          </button>
         </div>
       </nav>
 
-      {txModal.open && <TransactionModal edit={txModal.edit || null} onClose={() => setTxModal({ open: false })} onSave={(payload, adjust) => { addOrUpdateTransaction(payload, adjust, txModal.edit || null); setTxModal({ open: false }); }} />}
+      {moreOpen ? (
+        <div className="fixed inset-0 z-40 flex items-end bg-[#142126]/40 backdrop-blur-[2px] lg:hidden" onMouseDown={(e) => { if (e.target === e.currentTarget) setMoreOpen(false); }}>
+          <div className="safe-bottom w-full rounded-t-3xl border-t border-[#E3E8EC] bg-white px-4 pb-4 pt-3 shadow-soft">
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[#D7DFE4]" />
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-extrabold tracking-[-0.02em] text-[#182126]">More</h2>
+                <p className="mt-0.5 text-[11px] text-[#7C8790]">Everything else in one place</p>
+              </div>
+              <button type="button" onClick={() => setMoreOpen(false)} className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-[#DEE5E9] text-[#66727B]" aria-label="Close menu"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="grid gap-2">
+              {MORE_KEYS.map((key) => {
+                const item = NAV.find((n) => n.key === key)!;
+                const Icon = item.icon;
+                return (
+                  <button key={key} type="button" onClick={() => goTo(key)} className="flex min-h-[58px] cursor-pointer items-center gap-3 rounded-2xl border border-[#E8ECEF] bg-[#FCFDFD] px-4 text-left">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F7F5] text-[#0F766E]"><Icon className="h-5 w-5" /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13px] font-semibold text-[#182126]">{item.label}</span>
+                      <span className="block text-[11px] text-[#7C8790]">{item.hint}</span>
+                    </span>
+                    <CaretRight className="h-4 w-4 text-[#9AA5AD]" />
+                  </button>
+                );
+              })}
+              <button type="button" onClick={logout} className="flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-2xl border border-[#F1D9D9] bg-[#FDECEC] px-4 text-[12px] font-bold text-[#C44B4B]">
+                <SignOut className="h-4 w-4" /> Log out
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {txModal.open && <TransactionModal edit={txModal.edit || null} initialType={txModal.type} onClose={() => setTxModal({ open: false })} onSave={(payload, adjust) => { addOrUpdateTransaction(payload, adjust, txModal.edit || null); setTxModal({ open: false }); }} />}
       {sibModal && <SiblingModal today={today} onClose={() => setSibModal(false)} onSave={(entry) => { upsertSiblingPayment(entry); setSibModal(false); }} />}
       {dailyModal && <DailyNoteModal today={today} onClose={() => setDailyModal(false)} onSave={(entry) => { addDailyNote(entry); setDailyModal(false); }} />}
       {auditModal && <AuditModal today={today} onClose={() => setAuditModal(false)} onSave={(entry) => { addAuditEntry(entry); setAuditModal(false); }} />}
@@ -561,58 +722,46 @@ export default function FinanceApp() {
 }
 
 
-function DashboardPage({ state, totals, thisMonth, recent, today, todayTx, onGo, onQuickAdd, onToggleSibling, onPreviewPhoto }: { state: FinanceState; totals: any; thisMonth: any; recent: Transaction[]; today: string; todayTx: Transaction[]; onGo: (p: PageKey) => void; onQuickAdd: () => void; onToggleSibling: (person: SiblingName, date: string, defaultAmount: number) => void; onPreviewPhoto: (src: string) => void; }) {
+function DashboardPage({ state, totals, thisMonth, recent, today, todayTx, onGo, onQuickAdd, onToggleSibling, onPreviewPhoto }: { state: FinanceState; totals: any; thisMonth: any; recent: Transaction[]; today: string; todayTx: Transaction[]; onGo: (p: PageKey) => void; onQuickAdd: (type?: TxType) => void; onToggleSibling: (person: SiblingName, date: string, defaultAmount: number) => void; onPreviewPhoto: (src: string) => void; }) {
   const todaySpent = todayTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const todayIn = todayTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   return (
     <div className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Total balance" value={formatPKR(totals.total)} detail={<>Cash {formatPKR(state.accounts.cash)} · Bank {formatPKR(state.accounts.bank)}</>} color="#0F766E" icon={<CurrencyCircleDollar className="h-5 w-5" />} />
-        <Stat label="Cash in hand" value={formatPKR(state.accounts.cash)} detail="Physical cash available" color="#2E9B5A" icon={<Wallet className="h-5 w-5" />} />
-        <Stat label="Bank balance" value={formatPKR(state.accounts.bank)} detail="Money in bank account" color="#3B82F6" icon={<Bank className="h-5 w-5" />} />
-        <Stat label="This month spending" value={formatPKR(thisMonth.expense)} detail={<span>Income {formatPKR(thisMonth.income)} · {thisMonth.count} records</span>} color="#E08A00" icon={<TrendDown className="h-5 w-5" />} />
+      <BalanceHero
+        total={totals.total}
+        cash={state.accounts.cash}
+        bank={state.accounts.bank}
+        monthSpend={thisMonth.expense}
+        monthCount={thisMonth.count}
+        onQuickAdd={onQuickAdd}
+      />
+
+      <div className="grid grid-cols-4 gap-2 sm:gap-3">
+        <QuickTile icon={<ArrowUpRight className="h-5 w-5" />} label="Money in" tone="green" onClick={() => onQuickAdd('income')} />
+        <QuickTile icon={<ArrowDownRight className="h-5 w-5" />} label="Money out" tone="amber" onClick={() => onQuickAdd('expense')} />
+        <QuickTile icon={<CalendarCheck className="h-5 w-5" />} label="Family" tone="teal" onClick={() => onGo('siblings')} />
+        <QuickTile icon={<Receipt className="h-5 w-5" />} label="Records" tone="violet" onClick={() => onGo('transactions')} />
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
-        <Card title="Quick daily statement" subtitle="Add what you bought or any money update in seconds." action={<button type="button" onClick={onQuickAdd} className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#182126] px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-white hover:bg-[#0F766E]"><Plus className="h-3.5 w-3.5" /> New record</button>}>
-          <div className="grid gap-4 md:grid-cols-3">
-            <div className="rounded-2xl bg-[#F7FAF9] p-4 border border-[#E8EEEC]">
-              <p className={micro}>Today spent</p>
-              <p className="mt-2 text-2xl font-extrabold tracking-[-0.02em] text-[#182126]">{formatPKR(todaySpent)}</p>
-              <p className="mt-1 text-[11px] text-[#7C8790]">{todayTx.filter(t=>t.type==='expense').length} expense entries today</p>
+      <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
+        <Card title="Today" subtitle="Money moved and notes saved today." action={<button type="button" onClick={() => onGo('daily')} className="cursor-pointer rounded-xl border border-[#DEE5E9] px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#66727B] hover:border-[#0F766E] hover:text-[#0F766E]">Daily records</button>}>
+          <div className="mb-4 grid grid-cols-2 gap-3">
+            <div className="rounded-2xl border border-[#F2DFC8] bg-[#FFF8F0] px-4 py-3">
+              <p className={micro}>Spent today</p>
+              <p className="mt-1.5 text-2xl font-extrabold tracking-[-0.02em] tabular-nums text-[#182126]">{formatPKR(todaySpent)}</p>
+              <p className="mt-1 text-[11px] text-[#9A6B3F]">{todayTx.filter(t => t.type === 'expense').length} money out entries</p>
             </div>
-            <div className="rounded-2xl bg-[#F7FAF9] p-4 border border-[#E8EEEC]">
-              <p className={micro}>Today received</p>
-              <p className="mt-2 text-2xl font-extrabold tracking-[-0.02em] text-[#1E7A45]">{formatPKR(todayIn)}</p>
-              <p className="mt-1 text-[11px] text-[#7C8790]">{todayTx.filter(t=>t.type==='income').length} income entries today</p>
-            </div>
-            <div className="rounded-2xl bg-[#F7FAF9] p-4 border border-[#E8EEEC]">
-              <p className={micro}>Daily records</p>
-              <p className="mt-2 text-2xl font-extrabold tracking-[-0.02em] text-[#182126]">{state.transactions.length + state.dailyNotes.length}</p>
-              <p className="mt-1 text-[11px] text-[#7C8790]">Saved with dates & updates</p>
+            <div className="rounded-2xl border border-[#CFE8D8] bg-[#F1FBF5] px-4 py-3">
+              <p className={micro}>Received today</p>
+              <p className="mt-1.5 text-2xl font-extrabold tracking-[-0.02em] tabular-nums text-[#1E7A45]">{formatPKR(todayIn)}</p>
+              <p className="mt-1 text-[11px] text-[#4B7E63]">{todayTx.filter(t => t.type === 'income').length} money in entries</p>
             </div>
           </div>
-          <div className="mt-5">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <p className="text-[13px] font-semibold text-[#182126]">Today's updates</p>
-              <button type="button" onClick={() => onGo('daily')} className="cursor-pointer text-[11px] font-semibold text-[#0F766E] hover:underline">Open daily records</button>
-            </div>
-            {todayTx.length === 0 ? <Empty text="No records for today yet. Tap 'New record' to add your first statement." /> : (
-              <div className="space-y-2">
-                {todayTx.slice(0,4).map((t) => (
-                  <div key={t.id} className="flex items-center gap-3 rounded-xl border border-[#EDF1F3] bg-[#FCFDFD] px-3 py-3">
-                    <span className={cn('flex h-9 w-9 items-center justify-center rounded-xl', t.type === 'income' ? 'bg-[#EAF8EE] text-[#1E7A45]' : 'bg-[#FFF3E6] text-[#D96A00]')}>{t.type === 'income' ? <ArrowUpRight className="h-4 w-4" /> : <ArrowDownRight className="h-4 w-4" />}</span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-medium text-[#182126]">{t.itemName || t.description || CATEGORY_LABELS[t.category]}</p>
-                      <p className="truncate text-[11px] text-[#7C8790]">{CATEGORY_LABELS[t.category]} · {accountLabel(t.account)}{t.auditNote ? ' · audit note added' : ''}</p>
-                    </div>
-                    {t.photoDataUrl ? <button type="button" onClick={() => onPreviewPhoto(t.photoDataUrl!)} className="cursor-pointer rounded-lg border border-[#E3E8EC] p-2 text-[#66727B] hover:bg-white"><ImageSquare className="h-4 w-4" /></button> : null}
-                    <p className={cn('tabular-nums text-[13px] font-bold', t.type === 'income' ? 'text-[#1E7A45]' : 'text-[#182126]')}>{t.type === 'income' ? '+' : '-'}{formatPKR(t.amount)}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          {todayTx.length === 0 ? (
+            <Empty text="Nothing recorded today yet. Add your first money in or money out entry." action={<button type="button" onClick={() => onQuickAdd('expense')} className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-[12px] font-bold text-white hover:bg-[#115E59]"><Plus className="h-4 w-4" /> Add today's record</button>} />
+          ) : (
+            <div className="space-y-2">{todayTx.slice(0, 4).map((t) => <MiniTxRow key={t.id} tx={t} onPreviewPhoto={onPreviewPhoto} />)}</div>
+          )}
         </Card>
 
         <Card title="Ayaan, Suhana & Laiba" subtitle={`Today's checklist · ${formatDate(today)}`} action={<button type="button" onClick={() => onGo('siblings')} className="cursor-pointer rounded-xl border border-[#DEE5E9] px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#66727B] hover:border-[#0F766E] hover:text-[#0F766E]">Open</button>}>
@@ -635,40 +784,11 @@ function DashboardPage({ state, totals, thisMonth, recent, today, todayTx, onGo,
         </Card>
       </div>
 
-      <Card title="Recent statements" subtitle="Latest money in/out records" action={<button type="button" onClick={() => onGo('transactions')} className="cursor-pointer rounded-xl border border-[#DEE5E9] px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#66727B] hover:border-[#0F766E] hover:text-[#0F766E]">View all</button>}>
-        {recent.length === 0 ? <Empty text="No transactions yet. Add your first statement to start tracking." /> : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left">
-              <thead><tr className="border-b border-[#E8ECEF]">
-                <th className={`py-3 pr-3 ${micro}`}>Date</th>
-                <th className={`py-3 pr-3 ${micro}`}>Item / description</th>
-                <th className={`py-3 pr-3 ${micro}`}>Category</th>
-                <th className={`py-3 pr-3 ${micro}`}>Account</th>
-                <th className={`py-3 pr-3 ${micro}`}>Audit</th>
-                <th className={`py-3 text-right ${micro}`}>Amount</th>
-              </tr></thead>
-              <tbody className="divide-y divide-[#F0F3F5]">
-                {recent.map((t) => (
-                  <tr key={t.id} className="hover:bg-[#FAFBFC]">
-                    <td className="py-3 pr-3 whitespace-nowrap text-[12px] text-[#66727B] tabular-nums">{formatDate(t.date)}</td>
-                    <td className="py-3 pr-3 text-[12px] text-[#182126]">
-                      <div className="flex items-center gap-2">
-                        {t.photoDataUrl ? <button type="button" onClick={() => onPreviewPhoto(t.photoDataUrl!)} className="h-8 w-8 cursor-pointer overflow-hidden rounded-lg border border-[#E3E8EC] bg-[#F7F9FA] p-0"><img src={t.photoDataUrl} alt="" className="h-full w-full object-cover" /></button> : <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#F3F6F8] text-[#9AA5AD]"><Receipt className="h-4 w-4" /></span>}
-                        <div className="min-w-0">
-                          <p className="truncate font-medium">{t.itemName || t.description || CATEGORY_LABELS[t.category]}</p>
-                          <p className="truncate text-[11px] text-[#7C8790]">{t.description || '—'}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3 pr-3 whitespace-nowrap text-[11px] text-[#66727B]"><span className="inline-flex items-center gap-2"><span className="h-2 w-2 rounded-full" style={{ backgroundColor: CATEGORY_COLORS[t.category] }} />{CATEGORY_LABELS[t.category]}</span></td>
-                    <td className="py-3 pr-3"><Pill tone={accountTone(t.account)}>{accountLabel(t.account)}</Pill></td>
-                    <td className="py-3 pr-3">{t.auditNote ? <Pill tone="teal">Note</Pill> : <span className="text-[11px] text-[#B2BBC1]">—</span>}</td>
-                    <td className={cn('py-3 text-right tabular-nums text-[12px] font-bold whitespace-nowrap', t.type === 'income' ? 'text-[#1E7A45]' : 'text-[#182126]')}>{t.type === 'income' ? '+' : '-'}{formatPKR(t.amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      <Card title="Recent activity" subtitle="Your latest money in and money out." action={<button type="button" onClick={() => onGo('transactions')} className="cursor-pointer rounded-xl border border-[#DEE5E9] px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#66727B] hover:border-[#0F766E] hover:text-[#0F766E]">View all</button>}>
+        {recent.length === 0 ? (
+          <Empty text="No transactions yet. Add one to start tracking." action={<button type="button" onClick={() => onQuickAdd('expense')} className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#0F766E] px-4 py-2.5 text-[12px] font-bold text-[#0F766E] hover:bg-[#E8F7F5]"><Plus className="h-4 w-4" /> Add first record</button>} />
+        ) : (
+          <div className="space-y-2">{recent.slice(0, 4).map((t) => <MiniTxRow key={t.id} tx={t} onPreviewPhoto={onPreviewPhoto} />)}</div>
         )}
       </Card>
     </div>
@@ -857,9 +977,9 @@ function TransactionsPage({ transactions, onAdd, onEdit, onDelete, onPreviewPhot
   );
 }
 
-function TransactionModal({ edit, onClose, onSave }: { edit: Transaction | null; onClose: () => void; onSave: (payload: Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, adjustBalance: boolean) => void; }) {
+function TransactionModal({ edit, initialType, onClose, onSave }: { edit: Transaction | null; initialType?: TxType; onClose: () => void; onSave: (payload: Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, adjustBalance: boolean) => void; }) {
   const [date, setDate] = useState(edit?.date || todayISO());
-  const [type, setType] = useState<TxType>(edit?.type || 'expense');
+  const [type, setType] = useState<TxType>(edit?.type || initialType || 'expense');
   const [amount, setAmount] = useState(edit ? String(edit.amount) : '');
   const [account, setAccount] = useState<AccountId>(edit?.account || 'cash');
   const [category, setCategory] = useState<TxCategory>(edit?.category || 'household');
@@ -868,6 +988,7 @@ function TransactionModal({ edit, onClose, onSave }: { edit: Transaction | null;
   const [auditNote, setAuditNote] = useState(edit?.auditNote || '');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(edit?.photoDataUrl);
   const [adjustBalance, setAdjustBalance] = useState(!edit);
+  const [showDetails, setShowDetails] = useState(Boolean(edit?.description || edit?.photoDataUrl || edit?.auditNote));
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -884,83 +1005,99 @@ function TransactionModal({ edit, onClose, onSave }: { edit: Transaction | null;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const amt = Number(amount);
-    if (!Number.isFinite(amt) || amt <= 0) { setError('Enter a valid amount greater than 0.'); return; }
-    if (!date) { setError('Please pick a date.'); return; }
+    if (!Number.isFinite(amt) || amt <= 0) { setError('Enter an amount greater than 0.'); return; }
+    if (!date) { setError('Choose the date for this record.'); return; }
     onSave({ id: edit?.id, date, type, amount: Math.round(amt * 100) / 100, account, category, itemName: itemName.trim(), description: description.trim(), auditNote: auditNote.trim(), photoDataUrl }, adjustBalance && !edit);
   };
 
   return (
-    <Modal title={edit ? 'Edit transaction' : 'Add daily statement'} subtitle="Save what you bought/spent/received with details, photo, and audit note." onClose={onClose} wide>
+    <Modal title={edit ? 'Edit record' : 'Add record'} subtitle="Save money in or money out in a few taps." onClose={onClose} wide>
       <form onSubmit={submit} className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className={`${micro} mb-1.5 block`}>Type</label>
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setType('expense')} className={cn('cursor-pointer rounded-xl border px-3 py-2.5 text-[12px] font-semibold transition', type === 'expense' ? 'border-[#F2C9A8] bg-[#FFF3E6] text-[#C96A00]' : 'border-[#DEE5E9] bg-white text-[#66727B] hover:bg-[#FAFBFC]')}>Money out</button>
-              <button type="button" onClick={() => setType('income')} className={cn('cursor-pointer rounded-xl border px-3 py-2.5 text-[12px] font-semibold transition', type === 'income' ? 'border-[#BFE8CD] bg-[#F2FBF5] text-[#1E7A45]' : 'border-[#DEE5E9] bg-white text-[#66727B] hover:bg-[#FAFBFC]')}>Money in</button>
+        <div className="rounded-2xl border border-[#E8ECEF] bg-[#FAFBFC] p-4">
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => setType('expense')} className={cn('min-h-11 cursor-pointer rounded-xl border px-3 py-2.5 text-[12px] font-bold transition', type === 'expense' ? 'border-[#F2C9A8] bg-[#FFF3E6] text-[#C96A00]' : 'border-[#DEE5E9] bg-white text-[#66727B]')}>Money out</button>
+            <button type="button" onClick={() => setType('income')} className={cn('min-h-11 cursor-pointer rounded-xl border px-3 py-2.5 text-[12px] font-bold transition', type === 'income' ? 'border-[#BFE8CD] bg-[#F2FBF5] text-[#1E7A45]' : 'border-[#DEE5E9] bg-white text-[#66727B]')}>Money in</button>
+          </div>
+          <div className="mt-4">
+            <label className={`${micro} mb-1.5 block`} htmlFor="tx-amount">Amount</label>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[16px] font-bold text-[#7C8790]">Rs</span>
+              <input id="tx-amount" type="number" min={0} step="0.01" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${inputCls} h-14 pl-12 text-[22px] font-extrabold tracking-[-0.02em]`} placeholder="0" required />
             </div>
           </div>
-          <div>
-            <label className={`${micro} mb-1.5 block`} htmlFor="tx-amount">Amount (Rs)</label>
-            <input id="tx-amount" type="number" min={0} step="1" value={amount} onChange={(e)=>setAmount(e.target.value)} className={inputCls} placeholder="e.g. 1500" required />
-          </div>
         </div>
-        <div className="grid gap-4 sm:grid-cols-3">
+
+        <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className={`${micro} mb-1.5 block`} htmlFor="tx-date">Date</label>
-            <input id="tx-date" type="date" value={date} onChange={(e)=>setDate(e.target.value)} className={inputCls} required />
+            <input id="tx-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} required />
           </div>
           <div>
-            <label className={`${micro} mb-1.5 block`} htmlFor="tx-account">Account</label>
-            <select id="tx-account" value={account} onChange={(e)=>setAccount(e.target.value as AccountId)} className={inputCls}><option value="cash">Cash</option><option value="bank">Bank</option></select>
-          </div>
-          <div>
-            <label className={`${micro} mb-1.5 block`} htmlFor="tx-cat">Category</label>
-            <select id="tx-cat" value={category} onChange={(e)=>setCategory(e.target.value as TxCategory)} className={inputCls}>{CATEGORIES.map(c => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}</select>
-          </div>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className={`${micro} mb-1.5 block`} htmlFor="tx-item">Thing bought / item name (optional)</label>
-            <input id="tx-item" value={itemName} onChange={(e)=>setItemName(e.target.value)} className={inputCls} placeholder="e.g. Groceries, shoes, medicine..." />
-          </div>
-          <div>
-            <label className={`${micro} mb-1.5 block`}>Photo of thing bought (optional)</label>
-            <div className="flex items-center gap-3">
-              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => void onPickPhoto(e.target.files?.[0])} />
-              <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#DEE5E9] bg-white px-3 py-2.5 text-[12px] font-semibold text-[#66727B] hover:bg-[#FAFBFC]"><ImageSquare className="h-4 w-4" /> {photoDataUrl ? 'Change photo' : 'Upload photo'}</button>
-              {photoDataUrl ? <button type="button" onClick={() => setPhotoDataUrl(undefined)} className="cursor-pointer text-[11px] font-semibold text-[#C44B4B] hover:underline">Remove</button> : <span className="text-[11px] text-[#9AA5AD]">JPG/PNG, under 2.5 MB</span>}
+            <span className={`${micro} mb-1.5 block`}>Account</span>
+            <div className="grid grid-cols-2 gap-2">
+              {(['cash', 'bank'] as AccountId[]).map((a) => (
+                <button key={a} type="button" onClick={() => setAccount(a)} className={cn('min-h-11 cursor-pointer rounded-xl border px-3 py-2.5 text-[12px] font-semibold transition', account === a ? 'border-[#0F766E] bg-[#E8F7F5] text-[#0F766E]' : 'border-[#DEE5E9] bg-white text-[#66727B]')}>{accountLabel(a)}</button>
+              ))}
             </div>
           </div>
         </div>
-        {photoDataUrl ? (
-          <div className="rounded-2xl border border-[#E6EBEE] bg-[#FAFBFC] p-3">
-            <p className={`${micro} mb-2 block`}>Photo preview</p>
-            <img src={photoDataUrl} alt="Preview" className="max-h-48 rounded-xl border border-[#E3E8EC] object-contain bg-white" />
+
+        <div>
+          <span className={`${micro} mb-1.5 block`}>Category</span>
+          <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            {CATEGORIES.map((c) => (
+              <button key={c} type="button" onClick={() => setCategory(c)} className={cn('shrink-0 cursor-pointer rounded-full border px-3 py-2 text-[11px] font-semibold transition', category === c ? 'border-[#0F766E] bg-[#0F766E] text-white' : 'border-[#DEE5E9] bg-white text-[#66727B]')}>{CATEGORY_LABELS[c]}</button>
+            ))}
           </div>
-        ) : null}
-        <div>
-          <label className={`${micro} mb-1.5 block`} htmlFor="tx-desc">Description / where you spent it</label>
-          <textarea id="tx-desc" value={description} onChange={(e)=>setDescription(e.target.value)} className={`${inputCls} min-h-[88px] resize-y`} placeholder="e.g. Bought groceries from Imtiaz: milk, eggs, vegetables..." />
         </div>
+
         <div>
-          <label className={`${micro} mb-1.5 block`} htmlFor="tx-audit">Audit note (separate)</label>
-          <textarea id="tx-audit" value={auditNote} onChange={(e)=>setAuditNote(e.target.value)} className={`${inputCls} min-h-[72px] resize-y border-[#D7E7E5] bg-[#F8FCFB]`} placeholder="Any audit note about this purchase/record (kept separate)..." />
-          <p className="mt-1.5 text-[10px] text-[#7C8790]">Audit notes are kept separate and also appear in the Audit Notes page.</p>
+          <label className={`${micro} mb-1.5 block`} htmlFor="tx-item">What was it for? <span className="normal-case tracking-normal text-[#9AA5AD]">(optional)</span></label>
+          <input id="tx-item" value={itemName} onChange={(e) => setItemName(e.target.value)} className={inputCls} placeholder="e.g. Groceries, medicine, school fees" />
         </div>
-        {!edit ? (
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[#E6EBEE] bg-[#FAFBFC] px-3 py-3">
-            <input type="checkbox" checked={adjustBalance} onChange={(e)=>setAdjustBalance(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#0F766E]" />
-            <span>
-              <span className="block text-[12px] font-medium text-[#182126]">Also update account balance</span>
-              <span className="block text-[11px] text-[#7C8790]">Automatically add/subtract this amount from the selected account.</span>
-            </span>
-          </label>
-        ) : <p className="text-[11px] text-[#7C8790]">Editing a record won't auto-change balances (to keep your manual control safe). Adjust balance from Accounts if needed.</p>}
-        {error ? <p className="rounded-xl bg-[#FDECEC] px-3 py-2.5 text-[12px] text-[#C44B4B]">{error}</p> : null}
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="cursor-pointer rounded-xl border border-[#DEE5E9] px-4 py-2.5 text-[12px] font-semibold text-[#66727B] hover:bg-[#F7F9FA]">Cancel</button>
-          <button type="submit" className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-[12px] font-bold text-white hover:bg-[#115E59]"><Plus className="h-4 w-4" /> {edit ? 'Save changes' : 'Save record'}</button>
+
+        <button type="button" onClick={() => setShowDetails((v) => !v)} aria-expanded={showDetails} className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#DEE5E9] bg-white px-4 py-3 text-left text-[12px] font-semibold text-[#334049] hover:bg-[#FAFBFC]">
+          <span>Description, photo & audit note</span>
+          <span className="text-[11px] font-bold text-[#0F766E]">{showDetails ? 'Hide' : 'Add details'}</span>
+        </button>
+
+        {showDetails ? (
+          <div className="space-y-4 rounded-2xl border border-[#E8ECEF] bg-[#FAFBFC] p-4">
+            <div>
+              <label className={`${micro} mb-1.5 block`} htmlFor="tx-desc">Description</label>
+              <textarea id="tx-desc" value={description} onChange={(e) => setDescription(e.target.value)} className={`${inputCls} min-h-[80px] resize-y`} placeholder="Where did it happen? Add any details you want to remember." />
+            </div>
+            <div>
+              <label className={`${micro} mb-1.5 block`}>Photo <span className="normal-case tracking-normal text-[#9AA5AD]">(optional)</span></label>
+              <div className="flex flex-wrap items-center gap-3">
+                <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => void onPickPhoto(e.target.files?.[0])} />
+                <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-[#DEE5E9] bg-white px-3 py-2.5 text-[12px] font-semibold text-[#66727B]"><ImageSquare className="h-4 w-4" /> {photoDataUrl ? 'Change photo' : 'Upload photo'}</button>
+                {photoDataUrl ? <button type="button" onClick={() => setPhotoDataUrl(undefined)} className="cursor-pointer text-[11px] font-semibold text-[#C44B4B]">Remove</button> : <span className="text-[11px] text-[#9AA5AD]">JPG/PNG, under 2.5 MB</span>}
+              </div>
+              {photoDataUrl ? <img src={photoDataUrl} alt="Preview" className="mt-3 max-h-40 rounded-xl border border-[#E3E8EC] bg-white object-contain" /> : null}
+            </div>
+            <div>
+              <label className={`${micro} mb-1.5 block`} htmlFor="tx-audit">Audit note <span className="normal-case tracking-normal text-[#9AA5AD]">(kept separate)</span></label>
+              <textarea id="tx-audit" value={auditNote} onChange={(e) => setAuditNote(e.target.value)} className={`${inputCls} min-h-[72px] resize-y border-[#D7E7E5] bg-white`} placeholder="Any audit check or reminder about this record." />
+            </div>
+            {!edit ? (
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[#DEE5E9] bg-white px-3 py-3">
+                <input type="checkbox" checked={adjustBalance} onChange={(e) => setAdjustBalance(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#0F766E]" />
+                <span>
+                  <span className="block text-[12px] font-medium text-[#182126]">Update account balance</span>
+                  <span className="block text-[11px] text-[#7C8790]">Add or subtract this amount from the selected account.</span>
+                </span>
+              </label>
+            ) : <p className="text-[11px] text-[#7C8790]">Editing won't change balances. Adjust them from Accounts if needed.</p>}
+          </div>
+        ) : (
+          !edit ? <p className="text-[11px] text-[#7C8790]">The selected account balance will update automatically. Open details to change this.</p> : null
+        )}
+
+        {error ? <p role="alert" className="rounded-xl bg-[#FDECEC] px-3 py-2.5 text-[12px] text-[#C44B4B]">{error}</p> : null}
+        <div className="grid grid-cols-[1fr_2fr] gap-2 pt-1 sm:flex sm:justify-end">
+          <button type="button" onClick={onClose} className="min-h-11 cursor-pointer rounded-xl border border-[#DEE5E9] px-4 py-2.5 text-[12px] font-semibold text-[#66727B] hover:bg-[#F7F9FA]">Cancel</button>
+          <button type="submit" className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-[12px] font-bold text-white hover:bg-[#115E59]"><Plus className="h-4 w-4" /> {edit ? 'Save changes' : 'Save record'}</button>
         </div>
       </form>
     </Modal>

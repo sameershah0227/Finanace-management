@@ -77,6 +77,40 @@ function isValidState(value: unknown): value is FinanceState {
   );
 }
 
+// Appwrite stores the state as one JSON file. A delete/create pair is not
+// atomic, so serialize writes inside this server process and retry conflicts.
+let writeQueue: Promise<void> = Promise.resolve();
+
+async function writeState(storage: Storage, config: NonNullable<ReturnType<typeof getConfig>>, json: string) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await storage.createFile({
+        bucketId: config.bucketId,
+        fileId: config.fileId,
+        file: InputFile.fromPlainText(json, 'finance-state.json'),
+        permissions: [],
+      });
+      return;
+    } catch (error) {
+      const code = errorCode(error);
+      if (code === 409) {
+        try {
+          await storage.deleteFile({ bucketId: config.bucketId, fileId: config.fileId });
+        } catch (deleteError) {
+          if (errorCode(deleteError) !== 404) throw deleteError;
+        }
+        continue;
+      }
+      if (code === 404) {
+        await ensureBucket(storage, config.bucketId);
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw new Error('Could not write finance state after retrying.');
+}
+
 function unauthorized() {
   // Expected during a signed-out or expired session. Return 200 so the browser
   // does not log a failed network request; the client reads the ok flag.
@@ -96,13 +130,17 @@ export async function GET(request: NextRequest) {
   try {
     const storage = getStorage(config);
     await ensureBucket(storage, config.bucketId);
-    const bytes = await storage.getFileDownload({
+    const downloaded = await storage.getFileDownload({
       bucketId: config.bucketId,
       fileId: config.fileId,
     });
-    const text = Buffer.from(bytes).toString('utf8');
-    const parsed = JSON.parse(text);
-    return NextResponse.json({ ok: true, state: normalizeState(parsed?.state ?? parsed) });
+    // node-appwrite parses application/json responses before returning them,
+    // so a JSON state file arrives as an object instead of an ArrayBuffer.
+    const isBinary = downloaded instanceof ArrayBuffer || ArrayBuffer.isView(downloaded);
+    const parsed = isBinary
+      ? JSON.parse(Buffer.from(downloaded as ArrayBuffer).toString('utf8'))
+      : downloaded;
+    return NextResponse.json({ ok: true, state: normalizeState((parsed as any)?.state ?? parsed) });
   } catch (error) {
     const code = errorCode(error);
     if (code === 404) return NextResponse.json({ ok: false, reason: 'empty' });
@@ -124,30 +162,22 @@ export async function PUT(request: NextRequest) {
     state: normalizeState(body.state),
     updatedAt: new Date().toISOString(),
   });
-  const makeFile = () => InputFile.fromPlainText(json, 'finance-state.json');
+
+  const storage = getStorage(config);
+  const task = writeQueue.then(
+    async () => {
+      await ensureBucket(storage, config.bucketId);
+      await writeState(storage, config, json);
+    },
+    async () => {
+      await ensureBucket(storage, config.bucketId);
+      await writeState(storage, config, json);
+    },
+  );
+  writeQueue = task.catch(() => undefined);
 
   try {
-    const storage = getStorage(config);
-    await ensureBucket(storage, config.bucketId);
-
-    try {
-      await storage.createFile({
-        bucketId: config.bucketId,
-        fileId: config.fileId,
-        file: makeFile(),
-        permissions: [],
-      });
-    } catch (error) {
-      if (errorCode(error) !== 409) throw error;
-      await storage.deleteFile({ bucketId: config.bucketId, fileId: config.fileId });
-      await storage.createFile({
-        bucketId: config.bucketId,
-        fileId: config.fileId,
-        file: makeFile(),
-        permissions: [],
-      });
-    }
-
+    await task;
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ ok: false, reason: 'write-failed' }, { status: 500 });

@@ -1,7 +1,7 @@
 import type { FinanceState } from '../types';
 import { AUTH_KEY } from './constants';
 
-export { AUTH_KEY, DISPLAY_USER_ID } from './constants';
+export { AUTH_KEY, DISPLAY_USER_ID, USER_ID_KEY } from './constants';
 
 const KEY = 'my-finance-v2';
 const LEGACY_KEY = 'my-finance-v1';

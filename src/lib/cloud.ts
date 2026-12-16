@@ -25,13 +25,27 @@ export async function loadCloudState(): Promise<FinanceState | null> {
   }
 }
 
+let lastSaved = '';
+let saveQueue: Promise<boolean> = Promise.resolve(true);
+
 export async function saveCloudState(state: FinanceState): Promise<boolean> {
-  try {
-    const response = await fetch(ENDPOINT, options('PUT', { state }));
-    if (!response.ok) return false;
-    const payload = await response.json();
-    return Boolean(payload?.ok);
-  } catch {
-    return false;
-  }
+  const normalized = normalizeState(state);
+  const serialized = JSON.stringify(normalized);
+  if (serialized === lastSaved) return true;
+  lastSaved = serialized;
+
+  saveQueue = saveQueue.catch(() => false).then(async () => {
+    try {
+      const response = await fetch(ENDPOINT, options('PUT', { state: normalized }));
+      if (!response.ok) { lastSaved = ''; return false; }
+      const payload = await response.json();
+      const saved = Boolean(payload?.ok);
+      if (!saved) lastSaved = '';
+      return saved;
+    } catch {
+      lastSaved = '';
+      return false;
+    }
+  });
+  return saveQueue;
 }

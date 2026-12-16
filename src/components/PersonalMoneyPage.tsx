@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useRef, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, ImageSquare, NotePencil, Plus, ShieldCheck, Trash, Wallet } from '@phosphor-icons/react';
+import { ArrowDownRight, ArrowUpRight, ImageSquare, NotePencil, Plus, ShieldCheck, Trash, Wallet, X } from '@phosphor-icons/react';
 import type { PersonalMoneyRecord } from '@/src/types';
 import { cn, fileToDataUrl, formatDate, formatDateLong, formatPKR, monthKey, monthLabel, todayISO, uid } from '@/src/lib/format';
 
@@ -25,6 +25,9 @@ function Card({ title, subtitle, action, children, className }: { title: string;
 
 export default function PersonalMoneyPage({
   personalMoney,
+  addOpen,
+  onOpenAdd,
+  onCloseAdd,
   onSetAmount,
   onAdjustAmount,
   onAddRecord,
@@ -32,6 +35,9 @@ export default function PersonalMoneyPage({
   onPreviewPhoto,
 }: {
   personalMoney: { amount: number; records: PersonalMoneyRecord[] };
+  addOpen: boolean;
+  onOpenAdd: () => void;
+  onCloseAdd: () => void;
   onSetAmount: (value: number) => void;
   onAdjustAmount: (delta: number) => void;
   onAddRecord: (record: Omit<PersonalMoneyRecord, 'id' | 'createdAt' | 'updatedAt'>) => void;
@@ -41,7 +47,6 @@ export default function PersonalMoneyPage({
   const [setMode, setSetMode] = useState(false);
   const [setAmount, setSetAmount] = useState('');
   const [setMsg, setSetMsg] = useState('');
-  const [addOpen, setAddOpen] = useState(false);
   const [monthFilter, setMonthFilter] = useState('all');
 
   const monthOptions = useMemo(() => {
@@ -90,7 +95,7 @@ export default function PersonalMoneyPage({
             <button type="button" onClick={() => setSetMode((v) => !v)} className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#DED5F0] bg-white px-4 py-2.5 text-[12px] font-semibold text-[#6D3BC7] hover:bg-[#F8F5FF]">
               <NotePencil className="h-4 w-4" /> {setMode ? 'Cancel' : 'Set exact amount'}
             </button>
-            <button type="button" onClick={() => setAddOpen(true)} className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#6D3BC7] px-4 py-2.5 text-[12px] font-bold text-white hover:bg-[#5B2BAD]">
+            <button type="button" onClick={onOpenAdd} className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#6D3BC7] px-4 py-2.5 text-[12px] font-bold text-white hover:bg-[#5B2BAD]">
               <Plus className="h-4 w-4" /> Add money record
             </button>
           </div>
@@ -170,11 +175,11 @@ export default function PersonalMoneyPage({
       {addOpen ? (
         <PersonalMoneyModal
           today={todayISO()}
-          onClose={() => setAddOpen(false)}
+          onClose={onCloseAdd}
           onSave={(record) => {
             onAddRecord(record);
             onAdjustAmount(record.direction === 'in' ? record.amount : -record.amount);
-            setAddOpen(false);
+            onCloseAdd();
           }}
         />
       ) : null}
@@ -223,7 +228,7 @@ function PersonalMoneyModal({ today, onClose, onSave }: { today: string; onClose
             <h2 className="mt-1 text-xl font-bold tracking-[-0.02em] text-[#182126]">Add money record</h2>
             <p className="mt-1 text-[12px] text-[#7C8790]">Saved with date and separate from all main balances.</p>
           </div>
-          <button type="button" onClick={onClose} className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-[#DEE5E9] text-[#66727B] hover:bg-[#F7F9FA]">✕</button>
+          <button type="button" onClick={onClose} className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-[#DEE5E9] text-[#66727B] hover:bg-[#F7F9FA]" aria-label="Close"><X className="h-4 w-4" /></button>
         </div>
         <form onSubmit={submit} className="space-y-4">
           <div>

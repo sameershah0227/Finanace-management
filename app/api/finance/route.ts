@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+﻿import { NextRequest, NextResponse } from 'next/server';
 import { AppwriteException, Client, Storage } from 'node-appwrite';
 import { InputFile } from 'node-appwrite/file';
 import { isValidSession } from '@/src/lib/server-auth';
@@ -62,11 +62,12 @@ async function ensureBucket(storage: Storage, bucketId: string) {
 
 function isValidState(value: unknown): value is FinanceState {
   if (!value || typeof value !== 'object') return false;
-  const state = value as Partial<FinanceState>;
+  const state = value as any;
+  const accounts = state.accounts;
+  const hasBalance = accounts && typeof accounts.balance === 'number';
+  const hasLegacy = accounts && typeof accounts.cash === 'number' && typeof accounts.bank === 'number';
   return Boolean(
-    state.accounts &&
-    typeof state.accounts.cash === 'number' &&
-    typeof state.accounts.bank === 'number' &&
+    (hasBalance || hasLegacy) &&
     state.personalMoney &&
     typeof state.personalMoney.amount === 'number' &&
     Array.isArray(state.personalMoney.records) &&
@@ -183,3 +184,4 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ ok: false, reason: 'write-failed' }, { status: 500 });
   }
 }
+

@@ -1,4 +1,4 @@
-export type AccountId = 'cash' | 'bank';
+export type AccountId = 'main';
 
 export type TxType = 'income' | 'expense';
 
@@ -19,7 +19,8 @@ export interface Transaction {
   date: string; // YYYY-MM-DD
   type: TxType;
   amount: number;
-  account: AccountId;
+  /** Legacy field kept for migration; app now uses a single balance. */
+  account?: AccountId | 'cash' | 'bank';
   category: TxCategory;
   description: string;
   itemName: string;
@@ -47,18 +48,20 @@ export interface DailyNote {
   createdAt: string;
 }
 
+export type AuditScope = 'main' | 'personal' | 'other';
+
 export interface AuditEntry {
   id: string;
   date: string;
   title: string;
   note: string;
   amount?: number;
+  scope: AuditScope;
   createdAt: string;
 }
 
 export interface AccountsState {
-  cash: number;
-  bank: number;
+  balance: number;
 }
 
 export interface PersonalMoneyRecord {

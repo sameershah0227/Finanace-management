@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -33,7 +33,7 @@ import {
   Wallet,
   X,
 } from '@phosphor-icons/react';
-import type { AccountId, AuditEntry, DailyNote, FinanceState, PersonalMoneyRecord, SiblingName, SiblingPayment, Transaction, TxCategory, TxType } from '@/src/types';
+import type { AuditEntry, AuditScope, DailyNote, FinanceState, PersonalMoneyRecord, SiblingName, SiblingPayment, Transaction, TxCategory, TxType } from '@/src/types';
 import { CATEGORY_COLORS, CATEGORY_LABELS, SIBLINGS } from '@/src/types';
 import { cn, fileToDataUrl, formatDate, formatDateLong, formatPKR, monthKey, monthLabel, todayISO, uid } from '@/src/lib/format';
 import { DISPLAY_USER_ID, USER_ID_KEY, defaultState, loadState, saveState, setAuthed } from '@/src/lib/storage';
@@ -49,7 +49,7 @@ const NAV: { key: PageKey; label: string; icon: React.ElementType; hint: string 
   { key: 'siblings', label: 'Ayaan / Suhana / Laiba', icon: CalendarCheck, hint: 'Daily money checklist' },
   { key: 'audit', label: 'Audit Notes', icon: ShieldCheck, hint: 'Separate audit notes' },
   { key: 'personal', label: 'My Personal Money', icon: Wallet, hint: 'Separate personal amount' },
-  { key: 'accounts', label: 'Accounts', icon: Wallet, hint: 'Cash & bank' },
+  { key: 'accounts', label: 'Balance', icon: Wallet, hint: 'Set your balance' },
 ];
 
 const SHORT_NAV_LABEL: Record<PageKey, string> = {
@@ -59,7 +59,7 @@ const SHORT_NAV_LABEL: Record<PageKey, string> = {
   siblings: 'Family',
   audit: 'Audit',
   personal: 'Personal',
-  accounts: 'Accounts',
+  accounts: 'Balance',
 };
 
 const MOBILE_NAV: PageKey[] = ['dashboard', 'transactions', 'siblings'];
@@ -100,7 +100,7 @@ function Stat({ label, value, detail, color, icon }: { label: string; value: str
   );
 }
 
-function Pill({ tone, children }: { tone: 'green' | 'red' | 'blue' | 'amber' | 'gray' | 'pink' | 'teal'; children: React.ReactNode }) {
+function Pill({ tone, children }: { tone: 'green' | 'red' | 'blue' | 'amber' | 'gray' | 'pink' | 'teal' | 'purple'; children: React.ReactNode }) {
   const map = {
     green: 'bg-[#EAF8EE] text-[#1E7A45]',
     red: 'bg-[#FDECEC] text-[#C44B4B]',
@@ -109,6 +109,7 @@ function Pill({ tone, children }: { tone: 'green' | 'red' | 'blue' | 'amber' | '
     gray: 'bg-[#F1F4F6] text-[#66727B]',
     pink: 'bg-[#FDECF3] text-[#C44E86]',
     teal: 'bg-[#E8F7F5] text-[#0F766E]',
+    purple: 'bg-[#F1EBFF] text-[#6D3BC7]',
   } as const;
   return <span className={cn('inline-flex rounded-full px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.08em]', map[tone])}>{children}</span>;
 }
@@ -145,19 +146,16 @@ function Modal({ title, subtitle, onClose, children, wide }: { title: string; su
   );
 }
 
-function accountTone(a: AccountId): 'green' | 'blue' { return a === 'cash' ? 'green' : 'blue'; }
-function accountLabel(a: AccountId) { return a === 'cash' ? 'Cash' : 'Bank'; }
-
-function BalanceHero({ total, cash, bank, monthSpend, monthCount, onQuickAdd }: { total: number; cash: number; bank: number; monthSpend: number; monthCount: number; onQuickAdd: (type: TxType) => void }) {
+function BalanceHero({ total, monthSpend, monthIncome, monthCount, onQuickAdd }: { total: number; monthSpend: number; monthIncome: number; monthCount: number; onQuickAdd: (type: TxType) => void }) {
   return (
     <section className="relative overflow-hidden rounded-3xl bg-[#173B3A] px-5 py-5 text-white shadow-card sm:px-6 sm:py-6">
       <div className="pointer-events-none absolute -right-16 -top-24 h-56 w-56 rounded-full bg-[#B7F36A]/[0.08]" />
       <div className="relative">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/50">Total balance</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/50">Main balance</p>
             <p className="mt-2 text-[36px] font-extrabold leading-none tracking-[-0.035em] tabular-nums sm:text-[44px]">{formatPKR(total)}</p>
-            <p className="mt-2 text-[11px] text-white/55">Cash and bank together</p>
+            <p className="mt-2 text-[11px] text-white/55">Available money (can go negative if you overspend)</p>
           </div>
           <button type="button" onClick={() => onQuickAdd('expense')} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-[#B7F36A] px-4 py-3 text-[12px] font-bold text-[#173B3A] transition hover:bg-[#C8F98B]">
             <Plus className="h-4 w-4" weight="bold" /> Add record
@@ -165,16 +163,16 @@ function BalanceHero({ total, cash, bank, monthSpend, monthCount, onQuickAdd }: 
         </div>
         <div className="mt-6 grid grid-cols-2 gap-3 border-t border-white/10 pt-4 sm:grid-cols-3">
           <div>
-            <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-white/45">Cash in hand</p>
-            <p className="mt-1 text-[15px] font-bold tabular-nums sm:text-lg">{formatPKR(cash)}</p>
+            <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-white/45">Money in (month)</p>
+            <p className="mt-1 text-[15px] font-bold tabular-nums text-[#B7F36A] sm:text-lg">{formatPKR(monthIncome)}</p>
           </div>
           <div>
-            <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-white/45">Bank balance</p>
-            <p className="mt-1 text-[15px] font-bold tabular-nums sm:text-lg">{formatPKR(bank)}</p>
+            <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-white/45">Money out (month)</p>
+            <p className="mt-1 text-[15px] font-bold tabular-nums sm:text-lg">{formatPKR(monthSpend)}</p>
           </div>
           <div className="col-span-2 sm:col-span-1">
-            <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-white/45">Spent this month</p>
-            <p className="mt-1 text-[15px] font-bold tabular-nums sm:text-lg">{formatPKR(monthSpend)} <span className="text-[10px] font-medium text-white/45">· {monthCount} records</span></p>
+            <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-white/45">Records this month</p>
+            <p className="mt-1 text-[15px] font-bold tabular-nums sm:text-lg">{monthCount}</p>
           </div>
         </div>
       </div>
@@ -205,7 +203,7 @@ function MiniTxRow({ tx, onPreviewPhoto }: { tx: Transaction; onPreviewPhoto: (s
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13px] font-semibold text-[#182126]">{tx.itemName || tx.description || CATEGORY_LABELS[tx.category]}</p>
-        <p className="truncate text-[11px] text-[#7C8790]">{formatDate(tx.date)} · {CATEGORY_LABELS[tx.category]} · {accountLabel(tx.account)}</p>
+        <p className="truncate text-[11px] text-[#7C8790]">{formatDate(tx.date)} · {CATEGORY_LABELS[tx.category]}</p>
       </div>
       {tx.photoDataUrl ? <button type="button" onClick={() => onPreviewPhoto(tx.photoDataUrl!)} className="cursor-pointer rounded-lg border border-[#E3E8EC] p-2 text-[#66727B] hover:bg-white" aria-label="View attached photo"><ImageSquare className="h-4 w-4" /></button> : null}
       <p className={cn('tabular-nums text-[13px] font-bold whitespace-nowrap', tx.type === 'income' ? 'text-[#1E7A45]' : 'text-[#182126]')}>{tx.type === 'income' ? '+' : '-'}{formatPKR(tx.amount)}</p>
@@ -266,7 +264,7 @@ function LoginScreen({ onLogin }: { onLogin: () => Promise<void> }) {
           </p>
           <div className="mt-8 grid gap-3 sm:grid-cols-3">
             {[
-              { icon: <Wallet className="h-4 w-4" />, text: 'Cash & bank balances' },
+              { icon: <Wallet className="h-4 w-4" />, text: 'Main balance tracking' },
               { icon: <Receipt className="h-4 w-4" />, text: 'Daily statements & photos' },
               { icon: <ShieldCheck className="h-4 w-4" />, text: 'Separate audit notes' },
             ].map((f) => (
@@ -306,7 +304,7 @@ function LoginScreen({ onLogin }: { onLogin: () => Promise<void> }) {
             </div>
             {error ? <p className="rounded-xl bg-[#FDECEC] px-3 py-2.5 text-[12px] text-[#C44B4B]">{error}</p> : null}
             <button type="submit" disabled={busy} className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-3 text-[13px] font-bold text-white transition hover:bg-[#115E59] disabled:cursor-wait disabled:opacity-70">
-              <LockKey className="h-4 w-4" weight="bold" /> {busy ? 'Signing in…' : 'Sign in'}
+              <LockKey className="h-4 w-4" weight="bold" /> {busy ? 'Signing inâ€¦' : 'Sign in'}
             </button>
           </form>
           <p className="mt-5 text-[11px] leading-relaxed text-[#8A949C]">This login protects your finance dashboard on this device.</p>
@@ -377,7 +375,7 @@ export default function FinanceApp() {
 
   useEffect(() => {
     if (!ready) return;
-    try { saveState(state); } catch { alert('Storage is full. Try removing large photos or old records.'); }
+    saveState(state);
     if (!cloudReady) return;
     setCloudStatus('saving');
     const timer = window.setTimeout(async () => {
@@ -398,7 +396,7 @@ export default function FinanceApp() {
   const totals = useMemo(() => {
     const income = state.transactions.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
     const expense = state.transactions.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-    return { total: state.accounts.cash + state.accounts.bank, income, expense, net: income - expense };
+    return { total: state.accounts.balance, income, expense, net: income - expense };
   }, [state]);
 
   const thisMonth = useMemo(() => {
@@ -415,30 +413,37 @@ export default function FinanceApp() {
 
   const addOrUpdateTransaction = (payload: Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, adjustBalance: boolean, previous?: Transaction | null) => {
     setState((prev) => {
-      const accounts = { ...prev.accounts };
-      // reverse previous effect if editing and previous had adjusted? we don't track that flag; safest is manual. For new tx only.
+      let balance = prev.accounts.balance;
       if (!payload.id && adjustBalance) {
         const delta = payload.type === 'income' ? payload.amount : -payload.amount;
-        accounts[payload.account] = Math.max(0, Math.round((accounts[payload.account] + delta) * 100) / 100);
+        balance = Math.round((balance + delta) * 100) / 100;
       }
+      const nextPayload = { ...payload, account: 'main' as const };
       if (payload.id) {
-        const txs = prev.transactions.map((t) => t.id === payload.id ? { ...t, ...payload, updatedAt: new Date().toISOString() } : t);
-        return { ...prev, accounts, transactions: txs };
+        const txs = prev.transactions.map((t) => t.id === payload.id ? { ...t, ...nextPayload, updatedAt: new Date().toISOString() } : t);
+        return { ...prev, accounts: { balance }, transactions: txs };
       }
-      const tx: Transaction = { ...payload, id: uid(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
-      return { ...prev, accounts, transactions: [tx, ...prev.transactions] };
+      const tx: Transaction = { ...nextPayload, id: uid(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      return { ...prev, accounts: { balance }, transactions: [tx, ...prev.transactions] };
     });
   };
 
   const deleteTransaction = (id: string) => {
-    setState((prev) => ({ ...prev, transactions: prev.transactions.filter((t) => t.id !== id) }));
+    setState((prev) => {
+      const tx = prev.transactions.find((t) => t.id === id);
+      if (!tx) return prev;
+      // Reverse the transaction effect on balance so totals stay correct.
+      const delta = tx.type === 'income' ? -tx.amount : tx.amount;
+      const balance = Math.round((prev.accounts.balance + delta) * 100) / 100;
+      return { ...prev, accounts: { balance }, transactions: prev.transactions.filter((t) => t.id !== id) };
+    });
   };
 
-  const setAccountBalance = (account: AccountId, value: number) => {
-    setState((prev) => ({ ...prev, accounts: { ...prev.accounts, [account]: Math.max(0, Math.round(value * 100) / 100) } }));
+  const setMainBalance = (value: number) => {
+    setState((prev) => ({ ...prev, accounts: { balance: Math.round(value * 100) / 100 } }));
   };
-  const adjustAccount = (account: AccountId, delta: number) => {
-    setState((prev) => ({ ...prev, accounts: { ...prev.accounts, [account]: Math.max(0, Math.round((prev.accounts[account] + delta) * 100) / 100) } }));
+  const adjustMainBalance = (delta: number) => {
+    setState((prev) => ({ ...prev, accounts: { balance: Math.round((prev.accounts.balance + delta) * 100) / 100 } }));
   };
 
   const upsertSiblingPayment = (entry: Omit<SiblingPayment, 'id' | 'createdAt'> & { id?: string }) => {
@@ -538,7 +543,7 @@ export default function FinanceApp() {
     siblings: { title: 'Ayaan, Suhana & Laiba', subtitle: 'Daily money checklist and history.' },
     audit: { title: 'Audit notes', subtitle: 'Separate notes for audit and purchase checks.' },
     personal: { title: 'My Personal Money', subtitle: 'A separate amount audited only here, outside total balance.' },
-    accounts: { title: 'Accounts', subtitle: 'Manage cash and bank balances.' },
+    accounts: { title: 'Balance', subtitle: 'Set and adjust your main balance.' },
   };
   const meta = pageMeta[page];
 
@@ -586,7 +591,7 @@ export default function FinanceApp() {
             <div className="mx-auto flex max-w-[1600px] items-center gap-2 px-4 pb-3 sm:gap-3 sm:px-7 sm:py-4 lg:px-9">
               <div className="min-w-0 flex-1">
                 <h1 className="truncate text-xl font-extrabold tracking-[-0.03em] text-[#182126] sm:text-2xl">{meta.title}</h1>
-                <p className="mt-1 hidden text-[12px] text-[#7C8790] sm:block">{formatDateLong(today)} · {meta.subtitle}</p>
+                <p className="mt-1 hidden text-[12px] text-[#7C8790] sm:block">{formatDateLong(today)} Â· {meta.subtitle}</p>
                 <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#7C8790] sm:hidden">
                   <span>{formatDate(today)}</span>
                   <span className="h-0.5 w-0.5 rounded-full bg-[#B2BBC1]" />
@@ -631,7 +636,7 @@ export default function FinanceApp() {
             {page === 'siblings' && <SiblingsPage payments={state.siblingPayments} today={today} onToggle={toggleSiblingGiven} onUpsert={upsertSiblingPayment} onDelete={deleteSiblingPayment} onOpenAdd={() => setSibModal(true)} />}
             {page === 'audit' && <AuditPage entries={state.auditEntries} transactions={state.transactions} onAdd={() => setAuditModal(true)} onDelete={deleteAuditEntry} onPreviewPhoto={setPhotoPreview} />}
             {page === 'personal' && <PersonalMoneyPage personalMoney={state.personalMoney} addOpen={personalAddOpen} onOpenAdd={() => setPersonalAddOpen(true)} onCloseAdd={() => setPersonalAddOpen(false)} onSetAmount={setPersonalAmount} onAdjustAmount={adjustPersonalAmount} onAddRecord={addPersonalMoneyRecord} onDeleteRecord={deletePersonalMoneyRecord} onPreviewPhoto={setPhotoPreview} />}
-            {page === 'accounts' && <AccountsPage accounts={state.accounts} totals={totals} onSet={setAccountBalance} onAdjust={adjustAccount} />}
+            {page === 'accounts' && <AccountsPage balance={state.accounts.balance} totals={totals} onSet={setMainBalance} onAdjust={adjustMainBalance} />}
           </div>
         </main>
       </div>
@@ -705,7 +710,7 @@ export default function FinanceApp() {
         </div>
       ) : null}
 
-      {txModal.open && <TransactionModal edit={txModal.edit || null} initialType={txModal.type} onClose={() => setTxModal({ open: false })} onSave={(payload, adjust) => { addOrUpdateTransaction(payload, adjust, txModal.edit || null); setTxModal({ open: false }); }} />}
+      {txModal.open && <TransactionModal edit={txModal.edit || null} initialType={txModal.type} currentBalance={state.accounts.balance} onClose={() => setTxModal({ open: false })} onSave={(payload, adjust) => { addOrUpdateTransaction(payload, adjust, txModal.edit || null); setTxModal({ open: false }); }} />}
       {sibModal && <SiblingModal today={today} onClose={() => setSibModal(false)} onSave={(entry) => { upsertSiblingPayment(entry); setSibModal(false); }} />}
       {dailyModal && <DailyNoteModal today={today} onClose={() => setDailyModal(false)} onSave={(entry) => { addDailyNote(entry); setDailyModal(false); }} />}
       {auditModal && <AuditModal today={today} onClose={() => setAuditModal(false)} onSave={(entry) => { addAuditEntry(entry); setAuditModal(false); }} />}
@@ -729,9 +734,8 @@ function DashboardPage({ state, totals, thisMonth, recent, today, todayTx, onGo,
     <div className="space-y-5">
       <BalanceHero
         total={totals.total}
-        cash={state.accounts.cash}
-        bank={state.accounts.bank}
         monthSpend={thisMonth.expense}
+        monthIncome={thisMonth.income}
         monthCount={thisMonth.count}
         onQuickAdd={onQuickAdd}
       />
@@ -764,7 +768,7 @@ function DashboardPage({ state, totals, thisMonth, recent, today, todayTx, onGo,
           )}
         </Card>
 
-        <Card title="Ayaan, Suhana & Laiba" subtitle={`Today's checklist · ${formatDate(today)}`} action={<button type="button" onClick={() => onGo('siblings')} className="cursor-pointer rounded-xl border border-[#DEE5E9] px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#66727B] hover:border-[#0F766E] hover:text-[#0F766E]">Open</button>}>
+        <Card title="Ayaan, Suhana & Laiba" subtitle={`Today's checklist Â· ${formatDate(today)}`} action={<button type="button" onClick={() => onGo('siblings')} className="cursor-pointer rounded-xl border border-[#DEE5E9] px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#66727B] hover:border-[#0F766E] hover:text-[#0F766E]">Open</button>}>
           <div className="space-y-3">
             {SIBLINGS.map((person) => {
               const row = state.siblingPayments.find((p) => p.date === today && p.person === person);
@@ -774,7 +778,7 @@ function DashboardPage({ state, totals, thisMonth, recent, today, todayTx, onGo,
                   <span className={cn('flex h-7 w-7 items-center justify-center rounded-full', given ? 'bg-[#2E9B5A] text-white' : 'border border-[#D2DADF] bg-white text-[#A6B0B7]')}>{given ? <CheckCircle className="h-4 w-4" weight="fill" /> : <Circle className="h-4 w-4" />}</span>
                   <div className="min-w-0 flex-1">
                     <p className="text-[13px] font-semibold text-[#182126]">{person.charAt(0) + person.slice(1).toLowerCase()}</p>
-                    <p className="text-[11px] text-[#7C8790]">{given ? `Given${row?.amount ? ` · ${formatPKR(row.amount)}` : ''}` : 'Not marked yet'}</p>
+                    <p className="text-[11px] text-[#7C8790]">{given ? `Given${row?.amount ? ` Â· ${formatPKR(row.amount)}` : ''}` : 'Not marked yet'}</p>
                   </div>
                   <Pill tone={given ? 'green' : 'amber'}>{given ? 'Given' : 'Pending'}</Pill>
                 </button>
@@ -784,18 +788,65 @@ function DashboardPage({ state, totals, thisMonth, recent, today, todayTx, onGo,
         </Card>
       </div>
 
-      <Card title="Recent activity" subtitle="Your latest money in and money out." action={<button type="button" onClick={() => onGo('transactions')} className="cursor-pointer rounded-xl border border-[#DEE5E9] px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#66727B] hover:border-[#0F766E] hover:text-[#0F766E]">View all</button>}>
-        {recent.length === 0 ? (
-          <Empty text="No transactions yet. Add one to start tracking." action={<button type="button" onClick={() => onQuickAdd('expense')} className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#0F766E] px-4 py-2.5 text-[12px] font-bold text-[#0F766E] hover:bg-[#E8F7F5]"><Plus className="h-4 w-4" /> Add first record</button>} />
-        ) : (
-          <div className="space-y-2">{recent.slice(0, 4).map((t) => <MiniTxRow key={t.id} tx={t} onPreviewPhoto={onPreviewPhoto} />)}</div>
-        )}
-      </Card>
+      <div className="grid gap-5 xl:grid-cols-[1.2fr_1fr]">
+        <Card title="Money chart" subtitle="Last 7 days money in vs money out.">
+          <FinanceChart transactions={state.transactions} />
+        </Card>
+        <Card title="Recent activity" subtitle="Your latest money in and money out." action={<button type="button" onClick={() => onGo('transactions')} className="cursor-pointer rounded-xl border border-[#DEE5E9] px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#66727B] hover:border-[#0F766E] hover:text-[#0F766E]">View all</button>}>
+          {recent.length === 0 ? (
+            <Empty text="No transactions yet. Add one to start tracking." action={<button type="button" onClick={() => onQuickAdd('expense')} className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#0F766E] px-4 py-2.5 text-[12px] font-bold text-[#0F766E] hover:bg-[#E8F7F5]"><Plus className="h-4 w-4" /> Add first record</button>} />
+          ) : (
+            <div className="space-y-2">{recent.slice(0, 4).map((t) => <MiniTxRow key={t.id} tx={t} onPreviewPhoto={onPreviewPhoto} />)}</div>
+          )}
+        </Card>
+      </div>
     </div>
   );
 }
 
 
+
+function FinanceChart({ transactions }: { transactions: Transaction[] }) {
+  const days = Array.from({ length: 7 }).map((_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - i));
+    const iso = d.toISOString().slice(0, 10);
+    const label = d.toLocaleDateString('en-GB', { weekday: 'short' }).slice(0, 2);
+    const dayTx = transactions.filter((t) => t.date === iso);
+    const income = dayTx.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0);
+    const expense = dayTx.filter(t=>t.type==='expense').reduce((s,t)=>s+t.amount,0);
+    return { iso, label, income, expense };
+  });
+  const max = Math.max(1, ...days.flatMap(d => [d.income, d.expense]));
+  const w = 560; const h = 180; const padX = 28; const padY = 20; const innerW = w - padX*2; const innerH = h - padY*2;
+  const group = innerW / days.length;
+  const barW = Math.min(18, group/3);
+  return (
+    <div className="w-full overflow-x-auto">
+      <svg viewBox={`0 0 ${w} ${h}`} className="min-w-[320px] w-full h-auto">
+        <line x1={padX} y1={h-padY} x2={w-padX} y2={h-padY} stroke="#E6EBEE" />
+        {[0,0.5,1].map((p)=>{ const y=padY + innerH*(1-p); const val=Math.round(max*p); return <g key={p}><line x1={padX} y1={y} x2={w-padX} y2={y} stroke="#F0F3F5" /><text x={2} y={y+4} fontSize="9" fill="#9AA5AD">{val}</text></g>; })}
+        {days.map((d, i) => {
+          const x = padX + i*group + group/2;
+          const inH = (d.income/max)*innerH;
+          const outH = (d.expense/max)*innerH;
+          return (
+            <g key={d.iso}>
+              <rect x={x-barW-2} y={padY + innerH - inH} width={barW} height={Math.max(0,inH)} rx="4" fill="#2E9B5A" opacity={d.income?0.9:0.15} />
+              <rect x={x+2} y={padY + innerH - outH} width={barW} height={Math.max(0,outH)} rx="4" fill="#F59A3A" opacity={d.expense?0.9:0.15} />
+              <text x={x} y={h-6} textAnchor="middle" fontSize="10" fill="#7C8790">{d.label}</text>
+            </g>
+          );
+        })}
+      </svg>
+      <div className="mt-2 flex items-center gap-4 text-[11px] text-[#66727B]">
+        <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-[#2E9B5A]" />Money in</span>
+        <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-[#F59A3A]" />Money out</span>
+        <span className="ml-auto text-[10px] text-[#9AA5AD]">Last 7 days</span>
+      </div>
+    </div>
+  );
+}
 function DailyRecordsPage({ state, today, onAddNote, onDeleteNote, onPreviewPhoto }: { state: FinanceState; today: string; onAddNote: () => void; onDeleteNote: (id: string) => void; onPreviewPhoto: (src: string) => void; }) {
   const [monthFilter, setMonthFilter] = useState('all');
   const monthOptions = useMemo(() => {
@@ -823,7 +874,7 @@ function DailyRecordsPage({ state, today, onAddNote, onDeleteNote, onPreviewPhot
 
   return (
     <div className="space-y-5">
-      <Card title="Daily timeline" subtitle="Every day’s statements and updates, saved by date." action={
+      <Card title="Daily timeline" subtitle="Every dayâ€™s statements and updates, saved by date." action={
         <div className="flex flex-wrap gap-2">
           <select value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)} className="rounded-xl border border-[#DEE5E9] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#66727B] outline-none focus:border-[#0F766E]">
             <option value="all">All months</option>
@@ -845,7 +896,7 @@ function DailyRecordsPage({ state, today, onAddNote, onDeleteNote, onPreviewPhot
                         <p className="text-[15px] font-bold text-[#182126]">{formatDateLong(day.date)}</p>
                         {day.date === today ? <Pill tone="teal">Today</Pill> : null}
                       </div>
-                      <p className="mt-1 text-[11px] text-[#7C8790]">{day.txs.length} transaction{day.txs.length===1?'':'s'} · {day.notes.length} note{day.notes.length===1?'':'s'}</p>
+                      <p className="mt-1 text-[11px] text-[#7C8790]">{day.txs.length} transaction{day.txs.length===1?'':'s'} Â· {day.notes.length} note{day.notes.length===1?'':'s'}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <span className="rounded-xl bg-[#FFF3E6] px-3 py-2 text-[11px] font-semibold text-[#C96A00]">Out {formatPKR(spent)}</span>
@@ -875,10 +926,10 @@ function DailyRecordsPage({ state, today, onAddNote, onDeleteNote, onPreviewPhot
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="text-[13px] font-semibold text-[#182126]">{t.itemName || t.description || CATEGORY_LABELS[t.category]}</p>
-                            <Pill tone={accountTone(t.account)}>{accountLabel(t.account)}</Pill>
+
                             {t.auditNote ? <Pill tone="teal">Audit note</Pill> : null}
                           </div>
-                          <p className="mt-0.5 text-[11px] text-[#7C8790]">{CATEGORY_LABELS[t.category]}{t.description ? ` · ${t.description}` : ''}</p>
+                          <p className="mt-0.5 text-[11px] text-[#7C8790]">{CATEGORY_LABELS[t.category]}{t.description ? ` Â· ${t.description}` : ''}</p>
                           {t.auditNote ? <p className="mt-2 rounded-lg bg-[#F6FAFA] px-2.5 py-2 text-[11px] leading-relaxed text-[#56706D]"><span className="font-semibold text-[#0F766E]">Audit: </span>{t.auditNote}</p> : null}
                         </div>
                         {t.photoDataUrl ? <button type="button" onClick={() => onPreviewPhoto(t.photoDataUrl!)} className="h-14 w-14 cursor-pointer overflow-hidden rounded-xl border border-[#E3E8EC] bg-[#F7F9FA] p-0"><img src={t.photoDataUrl} alt="Bought item" className="h-full w-full object-cover" /></button> : null}
@@ -900,7 +951,7 @@ function DailyRecordsPage({ state, today, onAddNote, onDeleteNote, onPreviewPhot
 function TransactionsPage({ transactions, onAdd, onEdit, onDelete, onPreviewPhoto }: { transactions: Transaction[]; onAdd: () => void; onEdit: (t: Transaction) => void; onDelete: (id: string) => void; onPreviewPhoto: (src: string) => void; }) {
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | TxType>('all');
-  const [accountFilter, setAccountFilter] = useState<'all' | AccountId>('all');
+
   const [monthFilter, setMonthFilter] = useState('all');
 
   const monthOptions = useMemo(() => { const s = new Set<string>(); transactions.forEach(t => s.add(monthKey(t.date))); return [...s].sort().reverse(); }, [transactions]);
@@ -908,10 +959,10 @@ function TransactionsPage({ transactions, onAdd, onEdit, onDelete, onPreviewPhot
     const q = query.trim().toLowerCase();
     return [...transactions].sort((a,b)=>(b.date+b.createdAt).localeCompare(a.date+a.createdAt))
       .filter(t => typeFilter==='all' ? true : t.type===typeFilter)
-      .filter(t => accountFilter==='all' ? true : t.account===accountFilter)
+
       .filter(t => monthFilter==='all' ? true : monthKey(t.date)===monthFilter)
       .filter(t => !q || [t.description,t.itemName,t.auditNote,CATEGORY_LABELS[t.category],t.account,t.type,t.amount,t.date].join(' ').toLowerCase().includes(q));
-  }, [transactions, query, typeFilter, accountFilter, monthFilter]);
+  }, [transactions, query, typeFilter, monthFilter]);
 
   const totalIn = filtered.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0);
   const totalOut = filtered.filter(t=>t.type==='expense').reduce((s,t)=>s+t.amount,0);
@@ -922,7 +973,7 @@ function TransactionsPage({ transactions, onAdd, onEdit, onDelete, onPreviewPhot
         <div className="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <div className="relative"><MagnifyingGlass className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9AA5AD]" /><input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="Search item, description, audit..." className={`${inputCls} pl-9`} /></div>
           <select value={typeFilter} onChange={(e)=>setTypeFilter(e.target.value as any)} className={inputCls}><option value="all">All types</option><option value="income">Income (money in)</option><option value="expense">Expense (money out)</option></select>
-          <select value={accountFilter} onChange={(e)=>setAccountFilter(e.target.value as any)} className={inputCls}><option value="all">All accounts</option><option value="cash">Cash</option><option value="bank">Bank</option></select>
+          
           <select value={monthFilter} onChange={(e)=>setMonthFilter(e.target.value)} className={inputCls}><option value="all">All months</option>{monthOptions.map(m=><option key={m} value={m}>{monthLabel(m)}</option>)}</select>
         </div>
         <div className="mb-4 flex flex-wrap gap-3">
@@ -938,7 +989,7 @@ function TransactionsPage({ transactions, onAdd, onEdit, onDelete, onPreviewPhot
                 <th className={`py-3 pr-3 ${micro}`}>Date</th>
                 <th className={`py-3 pr-3 ${micro}`}>Item / description</th>
                 <th className={`py-3 pr-3 ${micro}`}>Category</th>
-                <th className={`py-3 pr-3 ${micro}`}>Account</th>
+                <th className={`py-3 pr-3 ${micro}`}>Category</th>
                 <th className={`py-3 pr-3 ${micro}`}>Audit note</th>
                 <th className={`py-3 pr-3 text-right ${micro}`}>Amount</th>
                 <th className={`py-3 text-right ${micro}`}>Action</th>
@@ -957,8 +1008,8 @@ function TransactionsPage({ transactions, onAdd, onEdit, onDelete, onPreviewPhot
                       </div>
                     </td>
                     <td className="py-3 pr-3 whitespace-nowrap text-[11px] text-[#66727B]"><span className="inline-flex items-center gap-2"><span className="h-2 w-2 rounded-full" style={{ backgroundColor: CATEGORY_COLORS[t.category] }} />{CATEGORY_LABELS[t.category]}</span></td>
-                    <td className="py-3 pr-3"><Pill tone={accountTone(t.account)}>{accountLabel(t.account)}</Pill></td>
-                    <td className="py-3 pr-3 max-w-[220px]">{t.auditNote ? <p className="line-clamp-2 text-[11px] leading-relaxed text-[#56706D]">{t.auditNote}</p> : <span className="text-[11px] text-[#B2BBC1]">—</span>}</td>
+                    <td className="py-3 pr-3 text-[11px] text-[#66727B]">{CATEGORY_LABELS[t.category]}</td>
+                    <td className="py-3 pr-3 max-w-[220px]">{t.auditNote ? <p className="line-clamp-2 text-[11px] leading-relaxed text-[#56706D]">{t.auditNote}</p> : <span className="text-[11px] text-[#B2BBC1]">â€”</span>}</td>
                     <td className={cn('py-3 pr-3 text-right tabular-nums text-[12px] font-bold whitespace-nowrap', t.type === 'income' ? 'text-[#1E7A45]' : 'text-[#182126]')}>{t.type === 'income' ? '+' : '-'}{formatPKR(t.amount)}</td>
                     <td className="py-3 text-right">
                       <div className="inline-flex gap-1">
@@ -977,11 +1028,10 @@ function TransactionsPage({ transactions, onAdd, onEdit, onDelete, onPreviewPhot
   );
 }
 
-function TransactionModal({ edit, initialType, onClose, onSave }: { edit: Transaction | null; initialType?: TxType; onClose: () => void; onSave: (payload: Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, adjustBalance: boolean) => void; }) {
+function TransactionModal({ edit, initialType, currentBalance, onClose, onSave }: { edit: Transaction | null; initialType?: TxType; currentBalance: number; onClose: () => void; onSave: (payload: Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, adjustBalance: boolean) => void; }) {
   const [date, setDate] = useState(edit?.date || todayISO());
   const [type, setType] = useState<TxType>(edit?.type || initialType || 'expense');
   const [amount, setAmount] = useState(edit ? String(edit.amount) : '');
-  const [account, setAccount] = useState<AccountId>(edit?.account || 'cash');
   const [category, setCategory] = useState<TxCategory>(edit?.category || 'household');
   const [itemName, setItemName] = useState(edit?.itemName || '');
   const [description, setDescription] = useState(edit?.description || '');
@@ -1007,7 +1057,11 @@ function TransactionModal({ edit, initialType, onClose, onSave }: { edit: Transa
     const amt = Number(amount);
     if (!Number.isFinite(amt) || amt <= 0) { setError('Enter an amount greater than 0.'); return; }
     if (!date) { setError('Choose the date for this record.'); return; }
-    onSave({ id: edit?.id, date, type, amount: Math.round(amt * 100) / 100, account, category, itemName: itemName.trim(), description: description.trim(), auditNote: auditNote.trim(), photoDataUrl }, adjustBalance && !edit);
+    if (!edit && type === 'expense' && adjustBalance && amt > currentBalance) {
+      setError(`Not enough balance. Your balance is ${formatPKR(currentBalance)} but this expense is ${formatPKR(amt)}.`);
+      return;
+    }
+    onSave({ id: edit?.id, date, type, amount: Math.round(amt * 100) / 100, category, itemName: itemName.trim(), description: description.trim(), auditNote: auditNote.trim(), photoDataUrl }, adjustBalance && !edit);
   };
 
   return (
@@ -1024,22 +1078,13 @@ function TransactionModal({ edit, initialType, onClose, onSave }: { edit: Transa
               <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[16px] font-bold text-[#7C8790]">Rs</span>
               <input id="tx-amount" type="number" min={0} step="0.01" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${inputCls} h-14 pl-12 text-[22px] font-extrabold tracking-[-0.02em]`} placeholder="0" required />
             </div>
+            <p className="mt-2 text-[11px] text-[#7C8790]">Available balance: <span className={cn('font-semibold', currentBalance < 0 ? 'text-[#C44B4B]' : 'text-[#1E7A45]')}>{formatPKR(currentBalance)}</span></p>
           </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className={`${micro} mb-1.5 block`} htmlFor="tx-date">Date</label>
-            <input id="tx-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} required />
-          </div>
-          <div>
-            <span className={`${micro} mb-1.5 block`}>Account</span>
-            <div className="grid grid-cols-2 gap-2">
-              {(['cash', 'bank'] as AccountId[]).map((a) => (
-                <button key={a} type="button" onClick={() => setAccount(a)} className={cn('min-h-11 cursor-pointer rounded-xl border px-3 py-2.5 text-[12px] font-semibold transition', account === a ? 'border-[#0F766E] bg-[#E8F7F5] text-[#0F766E]' : 'border-[#DEE5E9] bg-white text-[#66727B]')}>{accountLabel(a)}</button>
-              ))}
-            </div>
-          </div>
+        <div>
+          <label className={`${micro} mb-1.5 block`} htmlFor="tx-date">Date</label>
+          <input id="tx-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} required />
         </div>
 
         <div>
@@ -1084,14 +1129,14 @@ function TransactionModal({ edit, initialType, onClose, onSave }: { edit: Transa
               <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[#DEE5E9] bg-white px-3 py-3">
                 <input type="checkbox" checked={adjustBalance} onChange={(e) => setAdjustBalance(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#0F766E]" />
                 <span>
-                  <span className="block text-[12px] font-medium text-[#182126]">Update account balance</span>
-                  <span className="block text-[11px] text-[#7C8790]">Add or subtract this amount from the selected account.</span>
+                  <span className="block text-[12px] font-medium text-[#182126]">Update main balance</span>
+                  <span className="block text-[11px] text-[#7C8790]">Add or subtract this amount from your main balance.</span>
                 </span>
               </label>
-            ) : <p className="text-[11px] text-[#7C8790]">Editing won't change balances. Adjust them from Accounts if needed.</p>}
+            ) : <p className="text-[11px] text-[#7C8790]">Editing won't change balance automatically. Adjust it from Balance page if needed.</p>}
           </div>
         ) : (
-          !edit ? <p className="text-[11px] text-[#7C8790]">The selected account balance will update automatically. Open details to change this.</p> : null
+          !edit ? <p className="text-[11px] text-[#7C8790]">Your main balance will update automatically. Open details to change this.</p> : null
         )}
 
         {error ? <p role="alert" className="rounded-xl bg-[#FDECEC] px-3 py-2.5 text-[12px] text-[#C44B4B]">{error}</p> : null}
@@ -1104,91 +1149,51 @@ function TransactionModal({ edit, initialType, onClose, onSave }: { edit: Transa
   );
 }
 
-
 function SiblingsPage({ payments, today, onToggle, onUpsert, onDelete, onOpenAdd }: { payments: SiblingPayment[]; today: string; onToggle: (person: SiblingName, date: string, defaultAmount: number) => void; onUpsert: (entry: Omit<SiblingPayment, 'id' | 'createdAt'> & { id?: string }) => void; onDelete: (id: string) => void; onOpenAdd: () => void; }) {
-  const [filterPerson, setFilterPerson] = useState<'all' | SiblingName>('all');
-  const [filterMonth, setFilterMonth] = useState('all');
-  const monthOptions = useMemo(() => { const s = new Set<string>(); payments.forEach(p => s.add(monthKey(p.date))); s.add(monthKey(today)); return [...s].sort().reverse(); }, [payments, today]);
-  const todayRows = useMemo(() => { const rows = payments.filter(p => p.date === today); return Object.fromEntries(SIBLINGS.map(n => [n, rows.find(r => r.person === n)])) as Record<SiblingName, SiblingPayment | undefined>; }, [payments, today]);
-  const filtered = useMemo(() => [...payments].sort((a,b)=>(b.date+b.createdAt).localeCompare(a.date+a.createdAt)).filter(p => filterPerson==='all' ? true : p.person===filterPerson).filter(p => filterMonth==='all' ? true : monthKey(p.date)===filterMonth), [payments, filterPerson, filterMonth]);
-  const totals = useMemo(() => { const inScope = filtered.filter(p=>p.given); return { total: inScope.reduce((s,p)=>s+(Number(p.amount)||0),0), count: inScope.length, by: Object.fromEntries(SIBLINGS.map(n => [n, inScope.filter(p=>p.person===n).reduce((s,p)=>s+(Number(p.amount)||0),0)])) as Record<SiblingName, number> }; }, [filtered]);
-
+  const recent = useMemo(() => [...payments].sort((a,b)=>(b.date+b.createdAt).localeCompare(a.date+a.createdAt)).slice(0, 30), [payments]);
   return (
     <div className="space-y-5">
-      <div className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
-        <Card title="Today's checklist" subtitle={`Mark daily money given for ${formatDate(today)}`} action={<button type="button" onClick={onOpenAdd} className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#182126] px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-white hover:bg-[#0F766E]"><Plus className="h-3.5 w-3.5" /> Add / edit record</button>}>
-          <div className="space-y-3">
-            {SIBLINGS.map((person) => {
-              const row = todayRows[person];
-              const given = !!row?.given;
-              const label = person.charAt(0) + person.slice(1).toLowerCase();
-              return (
-                <div key={person} className={cn('flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-4', given ? 'border-[#BFE8CD] bg-[#F2FBF5]' : 'border-[#E6EBEE] bg-[#FAFBFC]')}>
-                  <button type="button" onClick={() => onToggle(person, today, row?.amount || 0)} className={cn('flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full', given ? 'bg-[#2E9B5A] text-white' : 'border border-[#D2DADF] bg-white text-[#A6B0B7] hover:border-[#9FD98E]')} aria-label={`Mark ${label}`}>
-                    {given ? <CheckCircle className="h-4 w-4" weight="fill" /> : <Circle className="h-4 w-4" />}
-                  </button>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[14px] font-semibold text-[#182126]">{label}</p>
-                    <p className="text-[11px] text-[#7C8790]">{given ? 'Money given today' : 'Not given yet today'}{row?.note ? ` · ${row.note}` : ''}</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <p className="tabular-nums text-[13px] font-semibold text-[#182126]">{row?.amount ? formatPKR(row.amount) : 'Rs 0'}</p>
-                    <Pill tone={given ? 'green' : 'amber'}>{given ? 'Given' : 'Pending'}</Pill>
-                  </div>
+      <Card title="Ayaan, Suhana & Laiba" subtitle={`Today's checklist · ${formatDate(today)}`} action={<button type="button" onClick={onOpenAdd} className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#182126] px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-white hover:bg-[#0F766E]"><Plus className="h-3.5 w-3.5" /> Add / edit</button>}>
+        <div className="grid gap-3 md:grid-cols-3">
+          {SIBLINGS.map((person) => {
+            const row = payments.find((p) => p.date === today && p.person === person);
+            const given = !!row?.given;
+            return (
+              <button key={person} type="button" onClick={() => onToggle(person, today, row?.amount || 0)} className={cn('flex w-full cursor-pointer items-center gap-3 rounded-2xl border px-4 py-4 text-left transition', given ? 'border-[#BFE8CD] bg-[#F2FBF5]' : 'border-[#E6EBEE] bg-[#FAFBFC] hover:border-[#D5DEE2]')}>
+                <span className={cn('flex h-8 w-8 items-center justify-center rounded-full', given ? 'bg-[#2E9B5A] text-white' : 'border border-[#D2DADF] bg-white text-[#A6B0B7]')}>{given ? <CheckCircle className="h-4 w-4" weight="fill" /> : <Circle className="h-4 w-4" />}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-semibold text-[#182126]">{person.charAt(0) + person.slice(1).toLowerCase()}</p>
+                  <p className="text-[11px] text-[#7C8790]">{given ? `Given${row?.amount ? ` · ${formatPKR(row.amount)}` : ''}` : 'Not marked yet'}</p>
                 </div>
-              );
-            })}
-          </div>
-        </Card>
-
-        <Card title="Summary" subtitle="Totals for selected filter">
-          <div className="grid gap-3">
-            <div className="rounded-2xl bg-[#F7F9FA] px-4 py-4">
-              <p className={micro}>Total given (filtered)</p>
-              <p className="mt-1 text-2xl font-extrabold tabular-nums text-[#182126]">{formatPKR(totals.total)}</p>
-              <p className="mt-1 text-[11px] text-[#7C8790]">{totals.count} marked record{totals.count===1?'':'s'}</p>
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              {SIBLINGS.map((person) => (
-                <div key={person} className="rounded-2xl border border-[#E8ECEF] bg-white px-3 py-3">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#7C8790]">{person.charAt(0)+person.slice(1).toLowerCase()}</p>
-                  <p className="mt-1 text-sm font-bold tabular-nums text-[#182126]">{formatPKR(totals.by[person])}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      <Card title="Daily record history" subtitle="Checklist log for Ayaan, Suhana, and Laiba" action={
-        <div className="flex flex-wrap gap-2">
-          <select value={filterPerson} onChange={(e)=>setFilterPerson(e.target.value as any)} className="rounded-xl border border-[#DEE5E9] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#66727B] outline-none focus:border-[#0F766E]">
-            <option value="all">All</option>
-            {SIBLINGS.map(p => <option key={p} value={p}>{p.charAt(0)+p.slice(1).toLowerCase()}</option>)}
-          </select>
-          <select value={filterMonth} onChange={(e)=>setFilterMonth(e.target.value)} className="rounded-xl border border-[#DEE5E9] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#66727B] outline-none focus:border-[#0F766E]">
-            <option value="all">All months</option>
-            {monthOptions.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
-          </select>
+                <Pill tone={given ? 'green' : 'amber'}>{given ? 'Given' : 'Pending'}</Pill>
+              </button>
+            );
+          })}
         </div>
-      }>
-        {filtered.length === 0 ? <Empty text="No sibling records yet." /> : (
+      </Card>
+
+      <Card title="Recent sibling records" subtitle="Latest daily money records for Ayaan, Suhana, and Laiba.">
+        {recent.length === 0 ? <Empty text="No sibling records yet." /> : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left">
-              <thead><tr className="border-b border-[#E8ECEF]"><th className={`py-3 pr-3 ${micro}`}>Date</th><th className={`py-3 pr-3 ${micro}`}>Person</th><th className={`py-3 pr-3 ${micro}`}>Amount</th><th className={`py-3 pr-3 ${micro}`}>Status</th><th className={`py-3 pr-3 ${micro}`}>Note</th><th className={`py-3 text-right ${micro}`}>Action</th></tr></thead>
+              <thead><tr className="border-b border-[#E8ECEF]">
+                <th className={`py-3 pr-3 ${micro}`}>Date</th>
+                <th className={`py-3 pr-3 ${micro}`}>Name</th>
+                <th className={`py-3 pr-3 ${micro}`}>Amount</th>
+                <th className={`py-3 pr-3 ${micro}`}>Status</th>
+                <th className={`py-3 pr-3 ${micro}`}>Note</th>
+                <th className={`py-3 ${micro}`}>Action</th>
+              </tr></thead>
               <tbody className="divide-y divide-[#F0F3F5]">
-                {filtered.map((p) => (
-                  <tr key={p.id} className="hover:bg-[#FAFBFC]">
-                    <td className="py-3 pr-3 text-[12px] text-[#66727B] whitespace-nowrap tabular-nums">{formatDate(p.date)}</td>
-                    <td className="py-3 pr-3 text-[12px] font-semibold text-[#182126]">{p.person.charAt(0)+p.person.slice(1).toLowerCase()}</td>
-                    <td className="py-3 pr-3 text-[12px] font-semibold tabular-nums text-[#182126]">{p.amount ? formatPKR(p.amount) : <span className="text-[#B2BBC1]">—</span>}</td>
+                {recent.map((p) => (
+                  <tr key={p.id}>
+                    <td className="py-3 pr-3 text-[12px] text-[#66727B] tabular-nums whitespace-nowrap">{formatDate(p.date)}</td>
+                    <td className="py-3 pr-3 text-[12px] font-medium text-[#182126]">{p.person.charAt(0) + p.person.slice(1).toLowerCase()}</td>
+                    <td className="py-3 pr-3 text-[12px] tabular-nums text-[#182126]">{formatPKR(p.amount)}</td>
                     <td className="py-3 pr-3"><Pill tone={p.given ? 'green' : 'amber'}>{p.given ? 'Given' : 'Pending'}</Pill></td>
-                    <td className="py-3 pr-3 text-[12px] text-[#66727B] max-w-[260px]"><div className="truncate">{p.note || <span className="text-[#B2BBC1]">—</span>}</div></td>
-                    <td className="py-3 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button type="button" onClick={() => onUpsert({ date: p.date, person: p.person, amount: p.amount, note: p.note, given: !p.given })} className="cursor-pointer rounded-lg border border-[#E3E8EC] px-2.5 py-1.5 text-[10px] font-semibold text-[#66727B] hover:border-[#0F766E] hover:text-[#0F766E]">{p.given ? 'Undo' : 'Mark given'}</button>
-                        <button type="button" onClick={() => { if (window.confirm('Delete this record?')) onDelete(p.id); }} className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-[#9AA5AD] hover:bg-[#FDECEC] hover:text-[#C44B4B]"><Trash className="h-4 w-4" /></button>
-                      </div>
+                    <td className="py-3 pr-3 text-[12px] text-[#66727B]">{p.note || '—'}</td>
+                    <td className="py-3">
+                      <button type="button" onClick={() => { if (window.confirm('Delete this sibling record?')) onDelete(p.id); }} className="cursor-pointer rounded-lg p-2 text-[#9AA5AD] hover:bg-[#FDECEC] hover:text-[#C44B4B]" aria-label="Delete"><Trash className="h-4 w-4" /></button>
                     </td>
                   </tr>
                 ))}
@@ -1234,13 +1239,21 @@ function SiblingModal({ today, onClose, onSave }: { today: string; onClose: () =
 
 
 function AuditPage({ entries, transactions, onAdd, onDelete, onPreviewPhoto }: { entries: AuditEntry[]; transactions: Transaction[]; onAdd: () => void; onDelete: (id: string) => void; onPreviewPhoto: (src: string) => void; }) {
+  const [scope, setScope] = useState<'all' | AuditScope>('all');
   const txWithAudit = useMemo(() => transactions.filter(t => (t.auditNote || '').trim().length > 0).sort((a,b)=>(b.date+b.createdAt).localeCompare(a.date+a.createdAt)), [transactions]);
-  const sortedEntries = useMemo(() => [...entries].sort((a,b)=>(b.date+b.createdAt).localeCompare(a.date+a.createdAt)), [entries]);
+  const sortedEntries = useMemo(() => [...entries].filter(e => scope === 'all' ? true : (e.scope || 'main') === scope).sort((a,b)=>(b.date+b.createdAt).localeCompare(a.date+a.createdAt)), [entries, scope]);
+  const scopeLabel = (s?: AuditScope) => s === 'personal' ? 'Personal' : s === 'other' ? 'Other (not in total)' : 'Main';
+  const scopeTone = (s?: AuditScope): 'teal' | 'purple' | 'amber' => s === 'personal' ? 'purple' : s === 'other' ? 'amber' : 'teal';
 
   return (
     <div className="space-y-5">
-      <Card title="Audit notes (separate)" subtitle="Keep audit observations separate from normal spending descriptions." action={<button type="button" onClick={onAdd} className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#182126] px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-white hover:bg-[#0F766E]"><Plus className="h-3.5 w-3.5" /> Add audit note</button>}>
-        {sortedEntries.length === 0 ? <Empty text="No separate audit notes yet. Add one for any purchase check, mismatch, or reminder." /> : (
+      <Card title="Audit notes (separate)" subtitle="Keep audit observations separate. Use scope to separate personal/other audits from main balance records." action={<button type="button" onClick={onAdd} className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#182126] px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-white hover:bg-[#0F766E]"><Plus className="h-3.5 w-3.5" /> Add audit note</button>}>
+        <div className="mb-4 flex flex-wrap gap-2">
+          {([['all','All'],['main','Main'],['personal','Personal'],['other','Other (not in total)']] as const).map(([id,label]) => (
+            <button key={id} type="button" onClick={() => setScope(id as any)} className={cn('cursor-pointer rounded-full border px-3 py-2 text-[11px] font-semibold', scope===id ? 'border-[#0F766E] bg-[#0F766E] text-white' : 'border-[#DEE5E9] bg-white text-[#66727B]')}>{label}</button>
+          ))}
+        </div>
+        {sortedEntries.length === 0 ? <Empty text="No audit notes in this scope yet." /> : (
           <div className="space-y-3">
             {sortedEntries.map((e) => (
               <div key={e.id} className="rounded-2xl border border-[#DCEBE8] bg-[#F8FCFB] p-4">
@@ -1248,7 +1261,7 @@ function AuditPage({ entries, transactions, onAdd, onDelete, onPreviewPhoto }: {
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-[13px] font-bold text-[#182126]">{e.title || 'Audit note'}</p>
-                      <Pill tone="teal">Audit</Pill>
+                      <Pill tone={scopeTone(e.scope)}>{scopeLabel(e.scope)}</Pill>
                       <span className="text-[11px] text-[#7C8790] tabular-nums">{formatDate(e.date)}</span>
                     </div>
                     {e.amount !== undefined ? <p className="mt-1 text-[12px] font-semibold text-[#0F766E] tabular-nums">Amount: {formatPKR(e.amount)}</p> : null}
@@ -1262,8 +1275,8 @@ function AuditPage({ entries, transactions, onAdd, onDelete, onPreviewPhoto }: {
         )}
       </Card>
 
-      <Card title="Audit notes from purchases" subtitle="These come from transaction records where you added an audit note.">
-        {txWithAudit.length === 0 ? <Empty text="No transaction audit notes yet. When adding a transaction, use the 'Audit note (separate)' field." /> : (
+      <Card title="Audit notes from records" subtitle="These come from transaction records where you added an audit note.">
+        {txWithAudit.length === 0 ? <Empty text="No transaction audit notes yet. When adding a record, use the audit note field." /> : (
           <div className="space-y-3">
             {txWithAudit.map((t) => (
               <div key={t.id} className="flex flex-wrap items-start gap-3 rounded-2xl border border-[#EDF1F3] bg-white p-4">
@@ -1274,7 +1287,7 @@ function AuditPage({ entries, transactions, onAdd, onDelete, onPreviewPhoto }: {
                     <span className="text-[11px] text-[#7C8790] tabular-nums">{formatDate(t.date)}</span>
                     <Pill tone={t.type === 'income' ? 'green' : 'amber'}>{t.type === 'income' ? 'Income' : 'Expense'}</Pill>
                   </div>
-                  <p className="mt-1 text-[11px] text-[#7C8790]">{CATEGORY_LABELS[t.category]} · {accountLabel(t.account)} · {formatPKR(t.amount)}</p>
+                  <p className="mt-1 text-[11px] text-[#7C8790]">{CATEGORY_LABELS[t.category]} · {formatPKR(t.amount)}</p>
                   <div className="mt-2 rounded-xl bg-[#F8FCFB] border border-[#E3EFED] px-3 py-2.5">
                     <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#0F766E]">Audit note</p>
                     <p className="mt-1 whitespace-pre-wrap text-[12px] leading-relaxed text-[#526764]">{t.auditNote}</p>
@@ -1294,13 +1307,14 @@ function AuditModal({ today, onClose, onSave }: { today: string; onClose: () => 
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [amount, setAmount] = useState('');
+  const [scope, setScope] = useState<AuditScope>('main');
   const [error, setError] = useState('');
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!note.trim()) { setError('Please write an audit note.'); return; }
     const amt = amount === '' ? undefined : Number(amount);
     if (amt !== undefined && (!Number.isFinite(amt) || amt < 0)) { setError('Enter a valid amount.'); return; }
-    onSave({ date, title: title.trim(), note: note.trim(), amount: amt });
+    onSave({ date, title: title.trim(), note: note.trim(), amount: amt, scope });
   };
   return (
     <Modal title="Add audit note" subtitle="Separate audit note (not mixed with normal description)." onClose={onClose}>
@@ -1309,9 +1323,18 @@ function AuditModal({ today, onClose, onSave }: { today: string; onClose: () => 
           <div><label className={`${micro} mb-1.5 block`}>Date</label><input type="date" value={date} onChange={(e)=>setDate(e.target.value)} className={inputCls} required /></div>
           <div><label className={`${micro} mb-1.5 block`}>Amount (optional)</label><input type="number" min={0} step="1" value={amount} onChange={(e)=>setAmount(e.target.value)} className={inputCls} placeholder="e.g. 500" /></div>
         </div>
+        <div>
+          <span className={`${micro} mb-1.5 block`}>Audit scope</span>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {([['main','Main balance'],['personal','Personal'],['other','Other (not in total)']] as const).map(([id,label]) => (
+              <button key={id} type="button" onClick={() => setScope(id as AuditScope)} className={cn('min-h-11 cursor-pointer rounded-xl border px-3 py-2.5 text-[12px] font-semibold', scope===id ? 'border-[#0F766E] bg-[#E8F7F5] text-[#0F766E]' : 'border-[#DEE5E9] bg-white text-[#66727B]')}>{label}</button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-[10px] text-[#7C8790]">Use "Other (not in total)" for audits that should stay separate from the main balance.</p>
+        </div>
         <div><label className={`${micro} mb-1.5 block`}>Title</label><input value={title} onChange={(e)=>setTitle(e.target.value)} className={inputCls} placeholder="e.g. Grocery receipt check" /></div>
         <div><label className={`${micro} mb-1.5 block`}>Audit note</label><textarea value={note} onChange={(e)=>setNote(e.target.value)} className={`${inputCls} min-h-[120px] resize-y bg-[#F8FCFB] border-[#D7E7E5]`} placeholder="Write audit details here..." required /></div>
-        {error ? <p className="rounded-xl bg-[#FDECEC] px-3 py-2.5 text-[12px] text-[#C44B4B]">{error}</p> : null}
+        {error ? <p role="alert" className="rounded-xl bg-[#FDECEC] px-3 py-2.5 text-[12px] text-[#C44B4B]">{error}</p> : null}
         <div className="flex items-center justify-end gap-2 pt-1"><button type="button" onClick={onClose} className="cursor-pointer rounded-xl border border-[#DEE5E9] px-4 py-2.5 text-[12px] font-semibold text-[#66727B]">Cancel</button><button type="submit" className="cursor-pointer rounded-xl bg-[#0F766E] px-4 py-2.5 text-[12px] font-bold text-white hover:bg-[#115E59]">Save audit note</button></div>
       </form>
     </Modal>
@@ -1341,63 +1364,72 @@ function DailyNoteModal({ today, onClose, onSave }: { today: string; onClose: ()
   );
 }
 
-function AccountsPage({ accounts, totals, onSet, onAdjust }: { accounts: { cash: number; bank: number }; totals: any; onSet: (account: AccountId, value: number) => void; onAdjust: (account: AccountId, delta: number) => void; }) {
+function AccountsPage({ balance, totals, onSet, onAdjust }: { balance: number; totals: any; onSet: (value: number) => void; onAdjust: (delta: number) => void; }) {
   return (
     <div className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <Stat label="Total balance" value={formatPKR(totals.total)} detail="Cash + bank combined" color="#0F766E" icon={<CurrencyCircleDollar className="h-5 w-5" />} />
-        <Stat label="Cash in hand" value={formatPKR(accounts.cash)} detail="Physical cash available" color="#2E9B5A" icon={<Wallet className="h-5 w-5" />} />
-        <Stat label="Bank balance" value={formatPKR(accounts.bank)} detail="Money in your bank account" color="#3B82F6" icon={<Bank className="h-5 w-5" />} />
+        <Stat label="Main balance" value={formatPKR(balance)} detail="Available money" color="#0F766E" icon={<Wallet className="h-5 w-5" />} />
+        <Stat label="Total money in" value={formatPKR(totals.income)} detail="All income records" color="#2E9B5A" icon={<TrendUp className="h-5 w-5" />} />
+        <Stat label="Total money out" value={formatPKR(totals.expense)} detail="All expense records" color="#FC6A6A" icon={<TrendDown className="h-5 w-5" />} />
       </div>
-      <div className="grid gap-5 xl:grid-cols-2">
-        <AccountCard title="Cash" subtitle="Money you have in hand" account="cash" value={accounts.cash} color="#2E9B5A" icon={<Wallet className="h-5 w-5" />} onSet={onSet} onAdjust={onAdjust} />
-        <AccountCard title="Bank account" subtitle="Money stored in your bank" account="bank" value={accounts.bank} color="#3B82F6" icon={<Bank className="h-5 w-5" />} onSet={onSet} onAdjust={onAdjust} />
+      <div className="max-w-2xl">
+        <BalanceCard value={balance} onSet={onSet} onAdjust={onAdjust} />
       </div>
-      <Card title="How to use" subtitle="Simple flow for daily use">
-        <div className="grid gap-4 md:grid-cols-3">
-          <div className="rounded-2xl bg-[#F7F9FA] p-4"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F7F5] text-[#0F766E]"><Plus className="h-4 w-4" /></div><p className="mt-3 text-[13px] font-semibold text-[#182126]">Add daily statements</p><p className="mt-1 text-[11px] leading-relaxed text-[#7C8790]">Use "Add record" to save money in/out, item name, description, photo, and audit note.</p></div>
-          <div className="rounded-2xl bg-[#F7F9FA] p-4"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EAF8EE] text-[#1E7A45]"><ClockCounterClockwise className="h-4 w-4" /></div><p className="mt-3 text-[13px] font-semibold text-[#182126]">Check daily records</p><p className="mt-1 text-[11px] leading-relaxed text-[#7C8790]">Open Daily Records to see everything grouped by date, including updates and notes.</p></div>
-          <div className="rounded-2xl bg-[#F7F9FA] p-4"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFF6DD] text-[#A96A00]"><ShieldCheck className="h-4 w-4" /></div><p className="mt-3 text-[13px] font-semibold text-[#182126]">Keep audit separate</p><p className="mt-1 text-[11px] leading-relaxed text-[#7C8790]">Use the audit note field or Audit Notes page to keep audit details separate from normal descriptions.</p></div>
-        </div>
-      </Card>
     </div>
   );
 }
 
-function AccountCard({ title, subtitle, account, value, color, icon, onSet, onAdjust }: { title: string; subtitle: string; account: AccountId; value: number; color: string; icon: React.ReactNode; onSet: (account: AccountId, value: number) => void; onAdjust: (account: AccountId, delta: number) => void; }) {
-  const [mode, setMode] = useState<'add' | 'remove' | 'set'>('add');
+function BalanceCard({ value, onSet, onAdjust }: { value: number; onSet: (v: number) => void; onAdjust: (d: number) => void }) {
   const [amount, setAmount] = useState('');
-  const [msg, setMsg] = useState('');
-  const apply = (e: React.FormEvent) => {
+  const [mode, setMode] = useState<'set' | 'add' | 'sub'>('add');
+  const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const amt = Number(amount);
-    if (!Number.isFinite(amt) || amt < 0 || (mode !== 'set' && amt === 0)) { setMsg('Enter a valid amount.'); return; }
-    if (mode === 'set') { onSet(account, Math.round(amt * 100) / 100); setMsg(`${title} balance set to ${formatPKR(amt)}.`); }
-    else if (mode === 'add') { onAdjust(account, Math.round(amt * 100) / 100); setMsg(`Added ${formatPKR(amt)}.`); }
-    else { onAdjust(account, -Math.round(amt * 100) / 100); setMsg(`Removed ${formatPKR(amt)}.`); }
+    const n = Number(amount);
+    if (!Number.isFinite(n) || n < 0) return;
+    const rounded = Math.round(n * 100) / 100;
+    if (mode === 'set') onSet(rounded);
+    if (mode === 'add') onAdjust(rounded);
+    if (mode === 'sub') onAdjust(-rounded);
     setAmount('');
-    window.setTimeout(() => setMsg(''), 2200);
   };
   return (
-    <Card title={title} subtitle={subtitle} action={<span className="flex h-10 w-10 items-center justify-center rounded-xl" style={{ backgroundColor: `${color}14`, color }}>{icon}</span>}>
-      <div className="mb-5 rounded-2xl border border-[#E6EBEE] bg-[#FAFBFC] px-4 py-4">
-        <p className={micro}>Current balance</p>
-        <p className="mt-1 text-3xl font-extrabold tracking-[-0.03em] tabular-nums text-[#182126]">{formatPKR(value)}</p>
+    <div className="rounded-2xl border border-[#E3E8EC] bg-white p-5 shadow-card">
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0F766E]/10 text-[#0F766E]"><Wallet className="h-5 w-5" /></span>
+          <div>
+            <h3 className="text-sm font-extrabold tracking-[-0.01em] text-[#182126]">Main balance</h3>
+            <p className="text-[11px] text-[#7C8790]">The money you currently have</p>
+          </div>
+        </div>
+        <div className="text-right">
+          <p className={micro}>Current balance</p>
+          <p className={cn('mt-0.5 tabular-nums text-lg font-extrabold tracking-[-0.02em]', value < 0 ? 'text-[#C44B4B]' : 'text-[#182126]')}>{formatPKR(value)}</p>
+        </div>
       </div>
-      <div className="mb-4 flex flex-wrap gap-2">
-        {([{key:'add',label:'Add money'},{key:'remove',label:'Remove money'},{key:'set',label:'Set exact balance'}] as const).map(opt => (
-          <button key={opt.key} type="button" onClick={() => { setMode(opt.key); setMsg(''); }} className={cn('cursor-pointer rounded-full px-3 py-1.5 text-[11px] font-semibold transition', mode===opt.key ? 'bg-[#182126] text-white' : 'bg-[#F1F4F6] text-[#66727B] hover:bg-[#E8ECEF]')}>{opt.label}</button>
+
+      <div className="mb-3 grid grid-cols-3 gap-2">
+        {([
+          ['add', 'Add money'],
+          ['sub', 'Remove money'],
+          ['set', 'Set exact'],
+        ] as const).map(([id, label]) => (
+          <button key={id} type="button" onClick={() => setMode(id)} className={cn('cursor-pointer rounded-xl border px-2 py-2.5 text-[11px] font-semibold transition', mode === id ? 'border-[#0F766E] bg-[#E8F7F5] text-[#0F766E]' : 'border-[#DEE5E9] bg-white text-[#66727B] hover:bg-[#FAFBFC]')}>
+            {label}
+          </button>
         ))}
       </div>
-      <form onSubmit={apply} className="space-y-3">
-        <div><label className={`${micro} mb-1.5 block`}>{mode === 'set' ? 'New balance (Rs)' : 'Amount (Rs)'}</label><input type="number" min={0} step="1" value={amount} onChange={(e)=>setAmount(e.target.value)} className={inputCls} placeholder={mode==='set' ? 'e.g. 25000' : 'e.g. 1000'} required /></div>
-        <div className="flex items-center gap-3">
-          <button type="submit" className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-[12px] font-bold text-white hover:bg-[#115E59]"><Plus className="h-4 w-4" /> {mode==='add'?'Add to balance':mode==='remove'?'Remove from balance':'Save balance'}</button>
-          {msg ? <p className="text-[11px] text-[#1E7A45]">{msg}</p> : null}
-        </div>
+      <form onSubmit={submit} className="flex gap-2">
+        <input type="number" min={0} step="0.01" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls} placeholder="Amount (Rs)" />
+        <button type="submit" className="shrink-0 cursor-pointer rounded-xl bg-[#0F766E] px-4 py-2.5 text-[11px] font-bold text-white hover:bg-[#115E59]">
+          {mode === 'set' ? 'Set' : mode === 'add' ? 'Add' : 'Remove'}
+        </button>
       </form>
-    </Card>
+      {value < 0 ? <p className="mt-3 rounded-xl bg-[#FDECEC] px-3 py-2 text-[11px] text-[#C44B4B]">Balance is negative. Add money in or adjust the balance.</p> : null}
+    </div>
   );
 }
+
+
 
 
